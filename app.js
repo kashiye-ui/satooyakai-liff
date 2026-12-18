@@ -345,6 +345,44 @@ function feeText(e) {
   return `参加費：大人 ${e.adultFee.toLocaleString()}円 / 子ども ${e.childFee.toLocaleString()}円`;
 }
 
+// ===== ハイブリッド開催（会場＋オンライン） =====
+const MODE_LABELS = { venue: '会場', online: 'オンライン' };
+function modeLabel(m) { return MODE_LABELS[m] || ''; }
+// 申込フォームの「参加方法」欄（ハイブリッド行事のみ）。未回答は会場を既定にする。
+function modeFormBody(ev, cur) {
+  if (!ev || !ev.hybrid) return '';
+  const m = (cur && cur.mode) === 'online' ? 'online' : 'venue';
+  return `
+      <label>参加方法 <span class="req">*</span></label>
+      <div class="radios">
+        <label class="radio"><input type="radio" name="att-mode" value="venue" ${m === 'venue' ? 'checked' : ''}> 会場で参加</label>
+        <label class="radio"><input type="radio" name="att-mode" value="online" ${m === 'online' ? 'checked' : ''}> オンライン（Zoom）で視聴</label>
+      </div>
+      <p class="hint">オンラインを選ぶと、このアプリの「行事・申込」に視聴用のボタンが出ます（リンクは開催が近づいたら用意します）。</p>`;
+}
+function readMode(ev) {
+  if (!ev || !ev.hybrid) return undefined;
+  const el = document.querySelector('input[name="att-mode"]:checked');
+  return el && el.value === 'online' ? 'online' : 'venue';
+}
+// 会員の行事カードに出す「オンラインで視聴する」導線（オンラインで申し込んだ世帯だけ）
+function onlineJoinBlock(e) {
+  if (!e || !e.hybrid || !e.myResponse || e.myResponse.mode !== 'online') return '';
+  return e.hasOnlineLink
+    ? `<button class="btn primary online-join" data-id="${escapeAttr(e.eventId)}">${icon('send')} オンライン（Zoom）で視聴する</button>`
+    : '<p class="muted">オンライン視聴のリンクは準備中です。開催が近づいたら、ここに視聴ボタンが出ます。</p>';
+}
+async function openOnlineLink(eventId) {
+  const res = await callApi('eventOnlineLink', { eventId });
+  if (!res.ok || !res.url) {
+    const msg = { online_link_not_ready: '視聴リンクはまだ準備中です。', not_online_registered: 'オンラインでのお申し込みが見つかりません。', event_finished: 'この行事は終了しました。' }[res.error];
+    alert(msg || ('視聴リンクを開けませんでした：' + (res.error || 'unknown')));
+    return;
+  }
+  if (res.info) alert('視聴のご案内\n\n' + res.info + '\n\n「OK」を押すとZoomが開きます。');
+  openUrl(res.url, true);
+}
+
 // 多段階料金1区分の単価（FHB×集合場所の2軸。無い組み合わせは基本料金にフォールバック）
 function tierPrice(t, isFHB, isLocal) {
   if (isLocal && isFHB && t.feeBL != null) return t.feeBL;
@@ -421,14 +459,14 @@ function readAttendancePayload(ev) {
     const { counts, isFHB, isLocal } = computeMultiTier(ev);
     const sum = Object.keys(counts).reduce((a, k) => a + (counts[k] || 0), 0);
     if (sum <= 0) { alert('参加する人数を入力してください（欠席の場合はこの行事は申込不要です）。'); return null; }
-    return { eventId: ev.eventId, breakdown: { isFHB, isLocal, counts }, notes };
+    return { eventId: ev.eventId, breakdown: { isFHB, isLocal, counts }, notes, mode: readMode(ev) };
   }
   const adultCount = parseInt(document.getElementById('adult').value, 10);
   const childCount = parseInt(document.getElementById('child').value, 10);
   if (isNaN(adultCount) || isNaN(childCount) || adultCount < 0 || childCount < 0) {
     alert('参加人数を正しく入力してください。'); return null;
   }
-  return { eventId: ev.eventId, adultCount, childCount, notes };
+  return { eventId: ev.eventId, adultCount, childCount, notes, mode: readMode(ev) };
 }
 
 async function renderEvents() {
@@ -448,13 +486,14 @@ async function renderEvents() {
 
   const openCard = (e) => `
     <div class="card">
-      <p><strong>${escapeHtml(e.name)}</strong>${e.signup === 'external' ? ' ' + statusBadge('hold', '外部申込み') : ''}</p>
+      <p><strong>${escapeHtml(e.name)}</strong>${e.signup === 'external' ? ' ' + statusBadge('hold', '外部申込み') : ''}${e.hybrid ? ' ' + statusBadge('ok', '会場・オンライン') : ''}</p>
       <p class="muted">${escapeHtml(e.date)}${e.place ? ' ／ ' + escapeHtml(e.place) : ''}</p>
       <p class="muted">${feeText(e)}${e.deadline ? ' ／ 申込締切 ' + escapeHtml(e.deadline) : ''}</p>
       ${eventDocs(e)}
       ${e.signup === 'external'
         ? externalSignupNote(e)
-        : `${e.myResponse ? `<p>${statusBadge('ok', '回答済み')} 大人 ${e.myResponse.adultCount}名・子ども ${e.myResponse.childCount}名${e.myResponse.total > 0 ? '（参加費 ' + e.myResponse.total.toLocaleString() + '円）' : ''}</p>` : ''}
+        : `${e.myResponse ? `<p>${statusBadge('ok', '回答済み')} ${e.hybrid && e.myResponse.mode ? modeLabel(e.myResponse.mode) + '・' : ''}大人 ${e.myResponse.adultCount}名・子ども ${e.myResponse.childCount}名${e.myResponse.total > 0 ? '（参加費 ' + e.myResponse.total.toLocaleString() + '円）' : ''}</p>` : ''}
+      ${onlineJoinBlock(e)}
       <button class="btn primary act" data-id="${escapeAttr(e.eventId)}">${e.myResponse ? '回答を変更する' : '出欠を回答する'}</button>`}
     </div>`;
 
@@ -465,7 +504,7 @@ async function renderEvents() {
       <p class="muted">${escapeHtml(e.date)}${e.place ? ' ／ ' + escapeHtml(e.place) : ''}</p>
       ${eventDocs(e)}
       ${e.myResponse
-        ? `<p>${statusBadge('ok', '回答済み')} 大人 ${e.myResponse.adultCount}名・子ども ${e.myResponse.childCount}名${e.myResponse.total > 0 ? '（参加費 ' + e.myResponse.total.toLocaleString() + '円）' : ''}</p>`
+        ? `<p>${statusBadge('ok', '回答済み')} ${e.hybrid && e.myResponse.mode ? modeLabel(e.myResponse.mode) + '・' : ''}大人 ${e.myResponse.adultCount}名・子ども ${e.myResponse.childCount}名${e.myResponse.total > 0 ? '（参加費 ' + e.myResponse.total.toLocaleString() + '円）' : ''}</p>${onlineJoinBlock(e)}`
         : '<p class="muted">お申し込みの受付は終了しました。</p>'}
     </div>`;
 
@@ -504,6 +543,7 @@ async function renderEvents() {
       else { alert('資料を開けませんでした：' + (res.error || 'unknown')); }
     };
   });
+  document.querySelectorAll('button.online-join').forEach(b => { b.onclick = () => openOnlineLink(b.dataset.id); });
 }
 
 // ===== 画面: 出欠回答フォーム =====
@@ -518,6 +558,7 @@ function renderAttendanceForm(ev) {
         <p class="muted">${feeText(ev)}</p>
       </div>
 
+      ${modeFormBody(ev, r)}
       ${feeFormBody(ev, r)}
 
       <label>特記事項（アレルギー等・任意）</label>
@@ -551,6 +592,7 @@ function renderAttendanceDone(ev, res) {
         <p><strong>${escapeHtml(ev.name)}</strong></p>
         <p>${res.updated ? '回答を更新しました。' : '回答を登録しました。'}</p>
         ${res.total != null ? `<p>参加費合計：${Number(res.total).toLocaleString()}円</p>` : ''}
+        ${ev.hybrid && res.mode === 'online' ? '<p>オンラインでの参加として受け付けました。視聴用のボタンは「行事・申込」に出ます（リンクは開催が近づいたら用意します）。</p>' : ''}
       </div>
       <button class="btn primary" id="back-btn">イベント一覧へ</button>
     </section>
@@ -1189,9 +1231,10 @@ async function renderAdminEvents() {
 function eventAdminCard(e) {
   return `
     <div class="card">
-      <p><strong>${escapeHtml(e.name)}</strong> ${statusBadge(eventStatusKind(e.status), e.status)} ${e.signup === 'external' ? statusBadge('hold', '外部申込み') : statusBadge('ok', 'LINEにて申込み可')}${e.hasFeeSchedule ? ' <span class="muted">区分別料金</span>' : ''}</p>
+      <p><strong>${escapeHtml(e.name)}</strong> ${statusBadge(eventStatusKind(e.status), e.status)} ${e.signup === 'external' ? statusBadge('hold', '外部申込み') : statusBadge('ok', 'LINEにて申込み可')}${e.hasFeeSchedule ? ' <span class="muted">区分別料金</span>' : ''}${e.hybrid ? ' ' + statusBadge('ok', '会場・オンライン') : ''}</p>
       <p class="muted">${escapeHtml(e.date)}${e.place ? ' ／ ' + escapeHtml(e.place) : ''}</p>
-      ${e.signup === 'external' ? '' : `<p class="muted">${e.counts.households}世帯・大人${e.counts.adults}・子ども${e.counts.children}</p>`}
+      ${e.signup === 'external' ? '' : `<p class="muted">${e.counts.households}世帯・大人${e.counts.adults}・子ども${e.counts.children}${e.hybrid ? `（うちオンライン ${e.counts.online || 0}世帯）` : ''}</p>`}
+      ${e.hybrid ? `<p class="muted">視聴リンク：${e.onlineUrl ? '設定済み' : '<strong>未設定</strong>（編集から入力）'}</p>` : ''}
       ${(e.materials && e.materials.length) ? `<div class="docrow">${e.materials.map(d => `<button class="chip evt-doc" data-mid="${escapeAttr(d.id)}">${icon('book')} ${escapeHtml(d.title)}</button>`).join('')}</div>` : ''}
       <div class="actions" style="margin-top:6px;">
         <button class="chip roster-btn" data-id="${escapeAttr(e.eventId)}">${icon('list')}参加者一覧</button>
@@ -1267,6 +1310,15 @@ function renderEventForm(ev) {
         <option value="external" ${c.signup === 'external' ? 'selected' : ''}>案内のみ（申込は児相直通など外部）</option>
       </select>
       <p class="hint">「案内のみ」にすると出欠ボタンを出さず、ひもづけた案内（資料）だけを表示します。</p>
+      <label class="check"><input type="checkbox" id="ev-hybrid" ${c.hybrid ? 'checked' : ''}> ハイブリッド開催（会場＋オンライン）</label>
+      <div id="ev-online" style="${c.hybrid ? '' : 'display:none;'}">
+        <p class="hint">申込のときに「会場／オンライン」を選んでもらいます。視聴リンクは、オンラインで申し込んだ世帯にだけアプリで表示します（一斉配信の文面には載せません）。</p>
+        <label>オンライン視聴リンク（Zoomの招待URL）</label>
+        <input id="ev-online-url" type="url" inputmode="url" placeholder="https://us02web.zoom.us/j/..." value="${escapeAttr(c.onlineUrl)}">
+        <label>視聴の案内（任意：ミーティングID・パスコード・注意事項など）</label>
+        <textarea id="ev-online-info" rows="4" placeholder="例）ミーティングID：123 4567 8901／パスコード：abc123&#10;入室時は「世帯代表者のお名前」を表示名にしてください。">${escapeHtml(c.onlineInfo || '')}</textarea>
+        <p class="hint">LINEのない会員には、この案内を事務局からメールでお送りください。</p>
+      </div>
       <label>ステータス</label>
       <select id="ev-status">${EVENT_STATUSES.map(s => `<option ${c.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select>
       <p class="hint">「開催待」＝申込は締め切ったが開催はこれから。会員の申込ボタンは消えますが、参加者一覧・資料は見られ、管理者の代理入力はできます。</p>
@@ -1280,6 +1332,7 @@ function renderEventForm(ev) {
   `;
   document.getElementById('topback').onclick = renderAdminEvents;
   document.getElementById('back-btn').onclick = renderAdminEvents;
+  document.getElementById('ev-hybrid').onchange = (e) => { document.getElementById('ev-online').style.display = e.target.checked ? '' : 'none'; };
   document.getElementById('submit-btn').onclick = async () => {
     const name = document.getElementById('ev-name').value.trim();
     const date = document.getElementById('ev-date').value;
@@ -1293,7 +1346,11 @@ function renderEventForm(ev) {
       signup: document.getElementById('ev-signup').value,
       status: document.getElementById('ev-status').value,
       note: document.getElementById('ev-note').value.trim(),
+      hybrid: document.getElementById('ev-hybrid').checked,
+      onlineUrl: document.getElementById('ev-online-url').value.trim(),
+      onlineInfo: document.getElementById('ev-online-info').value.trim(),
     };
+    if (payload.onlineUrl && !/^https:\/\/\S+$/.test(payload.onlineUrl)) { alert('視聴リンクは https:// から始まるURLを入れてください。'); return; }
     if (!multi) {
       payload.adultFee = parseInt(document.getElementById('ev-af').value, 10) || 0;
       payload.childFee = parseInt(document.getElementById('ev-cf').value, 10) || 0;
@@ -1335,13 +1392,15 @@ function drawAdminRoster() {
       <p>未：${unpaidN}世帯 ／ ${outstanding.toLocaleString()}円</p>
     </div>` : '';
 
-  const cols = { ku: r => r.ku, rep: r => r.representativeName, adult: r => r.adultCount, child: r => r.childCount, total: r => r.total, pay: r => r.payStatus };
+  const isHybrid = !!event.hybrid;
+  const cols = { ku: r => r.ku, rep: r => r.representativeName, mode: r => r.mode, adult: r => r.adultCount, child: r => r.childCount, total: r => r.total, pay: r => r.payStatus };
   const searchText = r => `${r.ku} ${r.representativeName} ${r.notes}`;
   const shown = applyTableView(rows, view, cols, searchText);
 
   const trs = shown.map((r) => `
     <tr>
       <td>${escapeHtml(r.ku)}</td><td>${escapeHtml(r.representativeName)}</td>
+      ${isHybrid ? `<td>${escapeHtml(modeLabel(r.mode) || '—')}</td>` : ''}
       <td class="num">${r.adultCount}</td><td class="num">${r.childCount}</td>
       <td class="num">${r.total > 0 ? r.total.toLocaleString() : '—'}</td>
       <td>${r.total > 0
@@ -1358,14 +1417,14 @@ function drawAdminRoster() {
     <section class="screen wide">
       ${topBar('参加者一覧', '行事一覧')}
       <h1>${escapeHtml(event.name)}</h1>
-      <p class="muted">${escapeHtml(event.date || '')} ／ ${rows.length}世帯${view.q ? `（表示 ${shown.length}）` : ''}</p>
+      <p class="muted">${escapeHtml(event.date || '')} ／ ${rows.length}世帯${isHybrid ? `（会場 ${rows.filter(r => r.mode !== 'online').length}・オンライン ${rows.filter(r => r.mode === 'online').length}）` : ''}${view.q ? `（表示 ${shown.length}）` : ''}</p>
       ${summary}
       <div class="toolbar">
         <input class="search-input" id="tbl-search" type="search" placeholder="区・世帯代表者・特記で検索…" value="${escapeAttr(view.q)}">
       </div>
       ${shown.length ? `
         <div class="tbl-wrap"><table class="tbl">
-          <thead><tr>${sortTh('区', 'ku', view)}${sortTh('世帯代表者', 'rep', view)}${sortTh('大人', 'adult', view)}${sortTh('子', 'child', view)}${sortTh('参加費', 'total', view)}${sortTh('支払', 'pay', view)}<th></th></tr></thead>
+          <thead><tr>${sortTh('区', 'ku', view)}${sortTh('世帯代表者', 'rep', view)}${isHybrid ? sortTh('参加方法', 'mode', view) : ''}${sortTh('大人', 'adult', view)}${sortTh('子', 'child', view)}${sortTh('参加費', 'total', view)}${sortTh('支払', 'pay', view)}<th></th></tr></thead>
           <tbody>${trs}</tbody>
         </table></div>
         <p class="hint">見出しクリックで並べ替え。${state.isGuest ? '' : '「支払」の済/未はタップで切替。'}${hasFee ? '' : 'この行事は参加費が無料です。'}</p>
@@ -1398,7 +1457,7 @@ function drawAdminRoster() {
     b.onclick = () => {
       const r = rows.find(x => x.householdId === b.dataset.id);
       renderProxyAttendanceForm(eventId, event, { householdId: r.householdId, label: `${r.ku} ${r.representativeName}` },
-        { adultCount: r.adultCount, childCount: r.childCount, notes: r.notes, breakdown: r.breakdown });
+        { adultCount: r.adultCount, childCount: r.childCount, notes: r.notes, breakdown: r.breakdown, mode: r.mode });
     };
   });
 
@@ -1406,8 +1465,8 @@ function drawAdminRoster() {
   if (csvBtn) {
     csvBtn.onclick = () => {
       const fs = event.feeSchedule;
-      const header = ['区', '世帯代表者', '世帯ID', '大人', '子ども', '参加費合計', '支払状況', '内訳', '特記事項', '回答日時'];
-      const data = rows.map(r => [r.ku, r.representativeName, r.householdId, r.adultCount, r.childCount, r.total, r.payStatus, breakdownText(r.breakdown, fs), r.notes, r.answeredAt]);
+      const header = ['区', '世帯代表者', '世帯ID', '参加方法', '大人', '子ども', '参加費合計', '支払状況', '内訳', '特記事項', '回答日時'];
+      const data = rows.map(r => [r.ku, r.representativeName, r.householdId, modeLabel(r.mode), r.adultCount, r.childCount, r.total, r.payStatus, breakdownText(r.breakdown, fs), r.notes, r.answeredAt]);
       downloadCsv(`roster_${eventId}.csv`, [header].concat(data));
     };
   }
@@ -1655,6 +1714,7 @@ function renderProxyAttendanceForm(eventId, event, hh, cur) {
     eventId: eventId, name: event.name,
     feeSchedule: event.feeSchedule || null,
     adultFee: event.adultFee || 0, childFee: event.childFee || 0,
+    hybrid: !!event.hybrid,
   };
   $app.innerHTML = `
     <section class="screen">
@@ -1663,6 +1723,7 @@ function renderProxyAttendanceForm(eventId, event, hh, cur) {
         <p><strong>${escapeHtml(event.name)}</strong></p>
         <p class="muted">${escapeHtml(hh.label)}</p>
       </div>
+      ${modeFormBody(ev, cur)}
       ${feeFormBody(ev, cur)}
       <label>特記事項（任意）</label>
       <input id="notes" type="text" value="${escapeAttr(cur.notes)}">
