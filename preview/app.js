@@ -2447,6 +2447,11 @@ function renderMaterialForm(m) {
       const btn = document.getElementById('submit-btn');
       btn.disabled = true; btn.textContent = 'アップロード中...';
       const res = await uploadMaterialFile(file, { title, category, status, eventId });
+      if (res.ok && noticeText) {
+        // 文面は長くなるのでURLに載せず、アップロード後に別の呼び出しで保存する
+        const r2 = await callApi('adminUpsertMaterial', { id: res.id, title, url: '', category, status, eventId, noticeText });
+        if (!r2.ok) alert('ファイルは保存しましたが、LINE通知の文面を保存できませんでした（' + (r2.error || 'unknown') + '）。資料の「編集」から入れ直してください。');
+      }
       if (res.ok) { renderAdminMaterials(); }
       else { alert('アップロードに失敗しました：' + (res.error || 'unknown')); btn.disabled = false; btn.textContent = '保存'; }
       return;
