@@ -404,13 +404,13 @@ function feeFormBody(ev, cur) {
     const localBlock = fs.local ? `
       <label class="check"><input type="checkbox" id="local" ${isLocal ? 'checked' : ''}> ${escapeHtml(fs.localLabel || '現地集合')}（料金が変わります）</label>` : '';
     const tierInputs = fs.tiers.map(t => `
-      <label>${escapeHtml(t.label)} の人数</label>
+      <label>${escapeHtml(t.label)} <span class="muted tier-price" data-key="${escapeAttr(t.key)}"></span> の人数</label>
       <input class="tier-input" data-key="${escapeAttr(t.key)}" type="number" inputmode="numeric" min="0" value="${counts[t.key] != null ? counts[t.key] : 0}">`).join('');
     return `
       ${fhbBlock}
       ${localBlock}
       ${tierInputs}
-      <p class="hint">参加されない区分は 0 のままにしてください。措置児は無料です。</p>
+      <p class="hint">参加されない区分は 0 のままにしてください。</p>
       <div class="card"><p><strong>参加費合計：<span id="fee-total">0</span>円</strong></p></div>`;
   }
   return `
@@ -441,8 +441,16 @@ function computeMultiTier(ev) {
 function wireFeeInputs(ev) {
   if (!isMultiTier(ev)) return;
   const update = () => {
+    const r = computeMultiTier(ev);
     const el = document.getElementById('fee-total');
-    if (el) el.textContent = computeMultiTier(ev).total.toLocaleString();
+    if (el) el.textContent = r.total.toLocaleString();
+    const fs = ev.feeSchedule;
+    document.querySelectorAll('.tier-price').forEach(sp => {
+      const t = fs.tiers.find(x => x.key === sp.dataset.key);
+      if (!t) return;
+      const price = Number(tierPrice(t, r.isFHB && !!fs.fhb, r.isLocal && !!fs.local)) || 0;
+      sp.textContent = price > 0 ? `（1人 ${price.toLocaleString()}円）` : '（無料）';
+    });
   };
   document.querySelectorAll('.tier-input').forEach(i => { i.oninput = update; });
   const fhb = document.getElementById('fhb');
@@ -1280,7 +1288,17 @@ const EVENT_TARGETS = ['全員', '会員のみ'];
 
 function renderEventForm(ev) {
   const c = ev || {};
-  const multi = !!c.hasFeeSchedule;
+  const multi = !!(c.feeSchedule && Array.isArray(c.feeSchedule.tiers));
+  const answered = (c.counts && c.counts.households) || 0;
+  // 区分別料金表の編集中の状態（画面の入力を読み戻しながら使う）
+  const fsState = multi ? JSON.parse(JSON.stringify(c.feeSchedule)) : {
+    fhb: false, fhbLabel: '', local: false, localLabel: '',
+    tiers: [
+      { key: 'adult', label: '大人', adult: true, fee: c.adultFee || 0 },
+      { key: 'child', label: '子ども', adult: false, fee: c.childFee || 0 },
+    ],
+  };
+  fsState.tiers.forEach(t => { if (t.adult === undefined) t.adult = (t.key === 'adult'); });
   const targetOpts = EVENT_TARGETS.slice();
   if (c.target && !targetOpts.includes(c.target)) targetOpts.unshift(c.target);
   $app.innerHTML = `
@@ -1293,11 +1311,27 @@ function renderEventForm(ev) {
       <input id="ev-date" type="date" value="${escapeAttr(c.date)}">
       <label>開催場所</label>
       <input id="ev-place" value="${escapeAttr(c.place)}">
-      ${multi ? `<div class="card warn"><p>この行事は<strong>区分別の料金表</strong>（夏レク等）です。料金の変更は事務局へご依頼ください。下の参加費欄は使いません。</p></div>` : `
-      <label>参加費（大人）円</label>
-      <input id="ev-af" type="number" inputmode="numeric" min="0" value="${c.adultFee != null ? c.adultFee : 0}">
-      <label>参加費（子ども）円</label>
-      <input id="ev-cf" type="number" inputmode="numeric" min="0" value="${c.childFee != null ? c.childFee : 0}">`}
+      <label>参加費の決め方</label>
+      <select id="ev-feemode">
+        <option value="simple" ${multi ? '' : 'selected'}>大人・子どもの2区分</option>
+        <option value="tiers" ${multi ? 'selected' : ''}>区分ごとに設定（年齢・立場などで分ける）</option>
+      </select>
+      <div id="fee-simple" style="${multi ? 'display:none;' : ''}">
+        <label>参加費（大人）円</label>
+        <input id="ev-af" type="number" inputmode="numeric" min="0" value="${c.adultFee != null ? c.adultFee : 0}">
+        <label>参加費（子ども）円</label>
+        <input id="ev-cf" type="number" inputmode="numeric" min="0" value="${c.childFee != null ? c.childFee : 0}">
+      </div>
+      <div id="fee-tiers" style="${multi ? '' : 'display:none;'}">
+        ${answered ? `<div class="card warn"><p>すでに <strong>${answered}世帯</strong> の申込があります。料金を変えても、申込済みの世帯の合計額は自動では変わりません（その世帯が回答し直すか、代理入力で保存し直すと計算し直されます）。区分を消すと、その区分の人数は数えられなくなります。</p></div>` : ''}
+        <label class="check"><input type="checkbox" id="fs-fhb" ${fsState.fhb ? 'checked' : ''}> 会員の種類で料金が変わる（例：ファミリーホームB会員）</label>
+        <input id="fs-fhb-label" placeholder="ファミリーホームB会員" value="${escapeAttr(fsState.fhbLabel || '')}" style="${fsState.fhb ? '' : 'display:none;'}">
+        <label class="check"><input type="checkbox" id="fs-local" ${fsState.local ? 'checked' : ''}> 参加のしかたで料金が変わる（例：バスを使わず現地集合）</label>
+        <input id="fs-local-label" placeholder="現地集合" value="${escapeAttr(fsState.localLabel || '')}" style="${fsState.local ? '' : 'display:none;'}">
+        <div id="fs-rows"></div>
+        <button class="btn" id="fs-add" type="button">＋ 区分を追加</button>
+        <p class="hint">別料金の欄を空にすると、近い料金（「会員の種類・参加のしかた」の両方なら参加のしかたの料金、次に会員の種類の料金、最後に通常の料金）を使います。申込のとき、区分ごとに人数を入れてもらい、合計額を自動で計算します。チェックを入れた別料金は、申込の画面で本人がチェックしたときに使われます。「大人として数える」は、参加者一覧の「大人」「子ども」の人数に使います。</p>
+      </div>
       <label>定員（世帯数・0=制限なし）</label>
       <input id="ev-cap" type="number" inputmode="numeric" min="0" value="${c.capacity != null ? c.capacity : 0}">
       <label>申込締切日</label>
@@ -1333,6 +1367,12 @@ function renderEventForm(ev) {
   document.getElementById('topback').onclick = renderAdminEvents;
   document.getElementById('back-btn').onclick = renderAdminEvents;
   document.getElementById('ev-hybrid').onchange = (e) => { document.getElementById('ev-online').style.display = e.target.checked ? '' : 'none'; };
+  wireFeeScheduleEditor(fsState);
+  document.getElementById('ev-feemode').onchange = (e) => {
+    const tiers = e.target.value === 'tiers';
+    document.getElementById('fee-simple').style.display = tiers ? 'none' : '';
+    document.getElementById('fee-tiers').style.display = tiers ? '' : 'none';
+  };
   document.getElementById('submit-btn').onclick = async () => {
     const name = document.getElementById('ev-name').value.trim();
     const date = document.getElementById('ev-date').value;
@@ -1351,15 +1391,106 @@ function renderEventForm(ev) {
       onlineInfo: document.getElementById('ev-online-info').value.trim(),
     };
     if (payload.onlineUrl && !/^https:\/\/\S+$/.test(payload.onlineUrl)) { alert('視聴リンクは https:// から始まるURLを入れてください。'); return; }
-    if (!multi) {
+    if (document.getElementById('ev-feemode').value === 'tiers') {
+      readFeeScheduleEditor(fsState);
+      if (!fsState.tiers.length) { alert('料金の区分を1つ以上入れてください。'); return; }
+      if (fsState.tiers.some(t => !t.label)) { alert('区分名が空の行があります。'); return; }
+      if (fsState.tiers.some(t => [t.fee, t.feeB, t.feeL, t.feeBL].some(v => v != null && (!Number.isInteger(v) || v < 0)))) { alert('料金は0以上の整数（円）で入れてください。'); return; }
+      payload.feeSchedule = fsState;
+    } else {
+      if (multi && answered && !confirm('区分別の料金をやめて「大人・子ども」の2区分に戻します。申込済みの世帯の区分ごとの人数は使われなくなります。よろしいですか？')) return;
       payload.adultFee = parseInt(document.getElementById('ev-af').value, 10) || 0;
       payload.childFee = parseInt(document.getElementById('ev-cf').value, 10) || 0;
+      if (multi) payload.feeSchedule = null;
     }
     if (ev) payload.id = ev.eventId;
     const res = await callApi('adminUpsertEvent', payload);
     if (res.ok) { renderAdminEvents(); }
     else { alert('保存に失敗しました：' + (res.error || 'unknown')); }
   };
+}
+
+// 区分別料金表の編集欄（行事の編集画面）
+function feeScheduleRowsHtml(fs) {
+  const n = fs.tiers.length;
+  const fhbL = fs.fhbLabel || 'ファミリーホームB会員';
+  const locL = fs.localLabel || '現地集合';
+  const feeBox = (cls, label, v) => `
+        <div><label style="margin-top:4px;">${escapeHtml(label)}</label>
+        <input class="${cls}" type="number" inputmode="numeric" min="0" value="${v != null ? v : ''}"></div>`;
+  return fs.tiers.map((t, i) => `
+      <div class="card fs-row" data-i="${i}">
+        <label style="margin-top:0;">区分 ${i + 1} の名前</label>
+        <input class="fs-label" value="${escapeAttr(t.label || '')}" placeholder="例）里親・大人／中学生以下／委託中の子ども">
+        <label class="check"><input type="checkbox" class="fs-adult" ${t.adult ? 'checked' : ''}> 大人として数える</label>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:0 10px;align-items:end;">
+          ${feeBox('fs-fee', (fs.fhb || fs.local) ? '通常の料金（円）' : '料金（円）', t.fee)}
+          ${fs.fhb ? feeBox('fs-feeB', fhbL + '（円）', t.feeB) : ''}
+          ${fs.local ? feeBox('fs-feeL', locL + '（円）', t.feeL) : ''}
+          ${fs.fhb && fs.local ? feeBox('fs-feeBL', fhbL + '・' + locL + '（円）', t.feeBL) : ''}
+        </div>
+        <div class="actions" style="justify-content:flex-end;margin-top:6px;">
+          <button class="chip fs-up" type="button" ${i === 0 ? 'disabled' : ''}>↑ 上へ</button>
+          <button class="chip fs-del" type="button" ${n <= 1 ? 'disabled' : ''}>削除</button>
+        </div>
+      </div>`).join('');
+}
+
+// 画面の入力を fs に読み戻す（空欄の別料金は「通常と同じ」として扱う）
+function readFeeScheduleEditor(fs) {
+  const num = (el) => { if (!el) return undefined; const v = el.value.trim(); return v === '' ? undefined : Number(v); };
+  fs.fhb = document.getElementById('fs-fhb').checked;
+  fs.local = document.getElementById('fs-local').checked;
+  fs.fhbLabel = document.getElementById('fs-fhb-label').value.trim();
+  fs.localLabel = document.getElementById('fs-local-label').value.trim();
+  document.querySelectorAll('#fs-rows .fs-row').forEach(row => {
+    const t = fs.tiers[Number(row.dataset.i)];
+    if (!t) return;
+    t.label = row.querySelector('.fs-label').value.trim();
+    t.adult = row.querySelector('.fs-adult').checked;
+    const fee = num(row.querySelector('.fs-fee'));
+    t.fee = fee === undefined ? 0 : fee;
+    ['feeB', 'feeL', 'feeBL'].forEach(k => {
+      const el = row.querySelector('.fs-' + k);
+      if (el) { const v = num(el); if (v === undefined) delete t[k]; else t[k] = v; }
+    });
+  });
+}
+
+function wireFeeScheduleEditor(fs) {
+  const draw = () => {
+    document.getElementById('fs-rows').innerHTML = feeScheduleRowsHtml(fs);
+    document.querySelectorAll('#fs-rows .fs-row').forEach(row => {
+      const i = Number(row.dataset.i);
+      row.querySelector('.fs-up').onclick = () => { readFeeScheduleEditor(fs); if (i > 0) { const t = fs.tiers.splice(i, 1)[0]; fs.tiers.splice(i - 1, 0, t); } draw(); };
+      row.querySelector('.fs-del').onclick = () => {
+        readFeeScheduleEditor(fs);
+        if (fs.tiers.length <= 1) return;
+        if (!confirm(`「${fs.tiers[i].label || '区分 ' + (i + 1)}」を消しますか？`)) return;
+        fs.tiers.splice(i, 1); draw();
+      };
+    });
+  };
+  const toggle = (id, labelId) => {
+    document.getElementById(id).onchange = (e) => {
+      readFeeScheduleEditor(fs);
+      document.getElementById(labelId).style.display = e.target.checked ? '' : 'none';
+      draw();
+    };
+  };
+  toggle('fs-fhb', 'fs-fhb-label');
+  toggle('fs-local', 'fs-local-label');
+  // 別料金の名前を変えたら、料金欄の見出しも変える
+  ['fs-fhb-label', 'fs-local-label'].forEach(id => { document.getElementById(id).onchange = () => { readFeeScheduleEditor(fs); draw(); }; });
+  document.getElementById('fs-add').onclick = () => {
+    readFeeScheduleEditor(fs);
+    if (fs.tiers.length >= 20) { alert('区分は20個までです。'); return; }
+    fs.tiers.push({ label: '', adult: false, fee: 0 });
+    draw();
+    const rows = document.querySelectorAll('#fs-rows .fs-label');
+    if (rows.length) rows[rows.length - 1].focus();
+  };
+  draw();
 }
 
 async function renderAdminRoster(eventId) {
