@@ -2547,7 +2547,9 @@ function renderMaterialForm(m) {
       <p class="muted">差し替えるときは、新しく「資料を追加」してください。</p></div>` : `
       ${m ? '' : `
       <label>① ファイルをアップロード（PDF等）</label>
-      <input id="m-file" type="file" accept="application/pdf,image/*">
+      <input id="m-file" type="file" accept="application/pdf,image/jpeg,image/png,image/*" multiple>
+      <div id="m-files"></div>
+      <p class="hint">ファイルを<strong>2つ以上</strong>選ぶと、上から順に<strong>1つのPDFにまとめて</strong>保存します（例：通知と日程表）。写真（JPEG・PNG）は1枚を1ページにします。続けて選ぶと後ろに足せます。</p>
       <p class="hint">アップロードしたファイルは Cloudflare に安全に保管し、<strong>承認会員だけ</strong>が閲覧できます（リンクが漏れても期限切れ＆認証で保護）。</p>
       <label>② または URL（Googleドライブ等の共有リンク）</label>` /* edit-link: just URL */}
       ${m ? '<label>URL（共有リンク）</label>' : ''}
@@ -2564,6 +2566,30 @@ function renderMaterialForm(m) {
     </section>
   `;
   document.getElementById('back-btn').onclick = renderAdminMaterials;
+  // 選んだファイル（順番つき）。選び直すたびに後ろへ足す
+  const picked = [];
+  const drawPicked = () => {
+    const box = document.getElementById('m-files');
+    if (!box) return;
+    box.innerHTML = picked.length ? `
+      <div class="card">
+        ${picked.length > 1 ? '<p><strong>この順番で1つのPDFにまとめます</strong></p>' : ''}
+        ${picked.map((f, i) => `
+          <div style="display:flex;align-items:center;gap:6px;padding:4px 0;">
+            <span style="flex:1;word-break:break-all;">${i + 1}. ${escapeHtml(f.name)} <span class="muted">（${Math.max(1, Math.round(f.size / 1024)).toLocaleString()}KB）</span></span>
+            <button class="chip mf-up" type="button" data-i="${i}" ${i === 0 ? 'disabled' : ''}>↑</button>
+            <button class="chip mf-del" type="button" data-i="${i}">外す</button>
+          </div>`).join('')}
+      </div>` : '';
+    box.querySelectorAll('.mf-up').forEach(b => { b.onclick = () => { const i = Number(b.dataset.i); const f = picked.splice(i, 1)[0]; picked.splice(i - 1, 0, f); drawPicked(); }; });
+    box.querySelectorAll('.mf-del').forEach(b => { b.onclick = () => { picked.splice(Number(b.dataset.i), 1); drawPicked(); }; });
+  };
+  const fileEl = document.getElementById('m-file');
+  if (fileEl) fileEl.onchange = () => {
+    for (const f of Array.from(fileEl.files || [])) picked.push(f);
+    fileEl.value = ''; // 同じファイルをもう一度選べるように
+    drawPicked();
+  };
   document.getElementById('submit-btn').onclick = async () => {
     const title = document.getElementById('m-title').value.trim();
     const category = document.getElementById('m-cat').value;
@@ -2572,11 +2598,23 @@ function renderMaterialForm(m) {
     const noticeText = document.getElementById('m-notice').value.trim();
     if (!title) { alert('タイトルは必須です。'); return; }
 
-    const fileInput = document.getElementById('m-file');
-    const file = fileInput && fileInput.files && fileInput.files[0];
-    if (file) {
+    if (picked.length) {
       const btn = document.getElementById('submit-btn');
-      btn.disabled = true; btn.textContent = 'アップロード中...';
+      btn.disabled = true;
+      let file = picked[0];
+      if (picked.length > 1) {
+        btn.textContent = 'PDFをまとめています...';
+        try { file = await mergeFilesToPdf(picked); }
+        catch (e) {
+          alert('PDFにまとめられませんでした：' + (e && e.message ? e.message : e) + '\n（パスワード付きのPDFや、JPEG・PNG以外の画像はまとめられません）');
+          btn.disabled = false; btn.textContent = '保存'; return;
+        }
+      }
+      if (file.size > 25 * 1024 * 1024) {
+        alert(`ファイルが大きすぎます（${(file.size / 1048576).toFixed(1)}MB）。25MBまでです。`);
+        btn.disabled = false; btn.textContent = '保存'; return;
+      }
+      btn.textContent = 'アップロード中...';
       const res = await uploadMaterialFile(file, { title, category, status, eventId });
       if (res.ok && noticeText) {
         // 文面は長くなるのでURLに載せず、アップロード後に別の呼び出しで保存する
@@ -2597,6 +2635,52 @@ function renderMaterialForm(m) {
     if (res.ok) { renderAdminMaterials(); }
     else { alert('保存に失敗しました：' + (res.error || 'unknown')); }
   };
+}
+
+// PDF結合ライブラリ（pdf-lib・MIT）。同梱の vendor/ から必要なときだけ読み込む
+let pdfLibLoading = null;
+function loadPdfLib() {
+  if (window.PDFLib) return Promise.resolve(window.PDFLib);
+  if (!pdfLibLoading) {
+    pdfLibLoading = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'vendor/pdf-lib.min.js?v=1.17.1';
+      s.onload = () => (window.PDFLib ? resolve(window.PDFLib) : reject(new Error('部品を読み込めませんでした')));
+      s.onerror = () => { pdfLibLoading = null; reject(new Error('部品を読み込めませんでした（通信を確認してください）')); };
+      document.head.appendChild(s);
+    });
+  }
+  return pdfLibLoading;
+}
+
+// 複数のPDF・画像を、並んだ順に1つのPDFにまとめる（端末の中で処理。サーバーへは結果だけ送る）
+async function mergeFilesToPdf(files) {
+  const { PDFDocument } = await loadPdfLib();
+  const out = await PDFDocument.create();
+  const A4L = 842; // A4の長辺（pt）
+  for (const f of files) {
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    const name = (f.name || '').toLowerCase();
+    const isPdf = f.type === 'application/pdf' || name.endsWith('.pdf');
+    const isJpg = f.type === 'image/jpeg' || /\.jpe?g$/.test(name);
+    const isPng = f.type === 'image/png' || name.endsWith('.png');
+    if (isPdf) {
+      let src;
+      try { src = await PDFDocument.load(bytes); }
+      catch (e) { throw new Error(`「${f.name}」を開けません`); }
+      const pages = await out.copyPages(src, src.getPageIndices());
+      pages.forEach(p => out.addPage(p));
+    } else if (isJpg || isPng) {
+      const img = isJpg ? await out.embedJpg(bytes) : await out.embedPng(bytes);
+      const scale = A4L / Math.max(img.width, img.height);
+      const w = img.width * scale, h = img.height * scale;
+      out.addPage([w, h]).drawImage(img, { x: 0, y: 0, width: w, height: h });
+    } else {
+      throw new Error(`「${f.name}」はまとめられない形式です`);
+    }
+  }
+  const data = await out.save();
+  return new File([data], 'merged.pdf', { type: 'application/pdf' });
 }
 
 // 管理者によるファイルアップロード（R2へ。認証はX-Id-Tokenヘッダ）
