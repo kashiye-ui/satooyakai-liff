@@ -1270,7 +1270,7 @@ function paintAdminEvents() {
   el.querySelectorAll('button.roster-btn').forEach(b => { b.onclick = () => renderAdminRoster(b.dataset.id); });
   el.querySelectorAll('button.ev-edit').forEach(b => { b.onclick = () => renderEventForm(byId(b.dataset.id)); });
   el.querySelectorAll('button.ev-notify').forEach(b => {
-    b.onclick = () => { const ev = byId(b.dataset.id); renderBroadcastCompose({ text: defaultEventNoticeText(ev), back: renderAdminEvents, backLabel: '行事の参加者管理', remember: 'events', label: ev ? ev.name : '' }); };
+    b.onclick = () => { const ev = byId(b.dataset.id); renderBroadcastCompose({ text: defaultEventNoticeText(ev), back: renderAdminEvents, backLabel: '行事の参加者管理', remember: 'events', label: ev ? ev.name : '', eventId: ev ? ev.eventId : '' }); };
   });
   el.querySelectorAll('button.evt-doc').forEach(b => {
     b.onclick = async () => {
@@ -2278,7 +2278,7 @@ function paintAdminMaterials() {
       const m = byId(b.dataset.id);
       // 資料ごとに登録した文面があればそれを既定文に、なければ雛形を使う（どちらも送信前に自由に編集できる）
       const text = (m && m.noticeText && m.noticeText.trim()) ? m.noticeText : defaultMaterialNoticeText(m);
-      renderBroadcastCompose({ text, back: renderAdminMaterials, backLabel: '資料の管理', remember: 'materials', label: m ? m.title : '' });
+      renderBroadcastCompose({ text, back: renderAdminMaterials, backLabel: '資料の管理', remember: 'materials', label: m ? m.title : '', materialId: m ? m.id : '' });
     };
   });
   el.querySelectorAll('button.mat-toggle').forEach(b => {
@@ -2313,7 +2313,76 @@ function defaultEventNoticeText(e) {
   return lines.join('\n');
 }
 
-// opts = { text, back, backLabel, remember, label }（label＝予約一覧に出す見出し）
+// ===== AI（Claude）でLINE通知文の下書きを作る =====
+const AI_ERRORS = {
+  ai_not_configured: 'AIの設定（APIキーの登録）がまだ済んでいません。',
+  ai_daily_limit: '今日のAIの利用回数の上限に達しました。明日またお試しください。',
+  ai_key_invalid: 'AIのキーが使えません。キーの登録や、Anthropicのアカウントの状態をご確認ください。',
+  ai_busy: 'AIが混み合っています。少し待ってから、もう一度お試しください。',
+  ai_unreachable: 'AIにつながりませんでした。通信を確認して、もう一度お試しください。',
+  ai_bad_request: 'AIへの依頼が受け付けられませんでした（残高不足などが考えられます）。',
+  ai_refused: 'AIがこの内容の作成を断りました。文面は手で作成してください。',
+  ai_too_long: 'AIの答えが長くなりすぎました。「短く」と希望を入れて、もう一度お試しください。',
+  ai_bad_output: 'AIの答えを読み取れませんでした。もう一度お試しください。',
+  guest_forbidden: 'ゲストではAIを使えません。',
+  network_error: '通信に失敗しました。時間をおいて、もう一度お試しください。',
+};
+function aiErrorText(res) {
+  const base = AI_ERRORS[res && res.error] || ('AIの下書きに失敗しました（' + ((res && res.error) || 'unknown') + '）。');
+  return res && res.detail && (res.error === 'ai_bad_request' || res.error === 'ai_key_invalid') ? base + '\n詳細：' + res.detail : base;
+}
+
+function aiDraftBlockHtml(prefix) {
+  return `
+      <div class="card" id="${prefix}-ai">
+        <p><strong>✨ AIで下書き</strong></p>
+        <p class="muted">資料と行事の情報から、参加を呼びかける文面をAI（Claude）が作ります。30秒〜1分ほどかかります。</p>
+        <input id="${prefix}-ai-hint" maxlength="500" placeholder="希望があれば（例：もっと短く／子どもの楽しさを強調）">
+        <button class="btn" id="${prefix}-ai-btn" type="button" style="margin-top:6px;">✨ AIで下書きを作る</button>
+        <div id="${prefix}-ai-msg"></div>
+      </div>`;
+}
+
+// getTarget() → { materialId, eventId }。下書きは textarea に入れるだけ（保存・配信はしない）
+function wireAiDraft(prefix, getTarget, textareaId, initialText) {
+  const btn = document.getElementById(prefix + '-ai-btn');
+  if (!btn) return;
+  // キーが未登録なら押せないようにして、その旨を表示する（状態は一度だけ問い合わせて覚える）
+  (async () => {
+    if (!state.aiStatus) { const st = await callApi('adminAiStatus', {}); if (st && st.ok) state.aiStatus = st; }
+    const st = state.aiStatus;
+    if (st && st.configured === false) {
+      btn.disabled = true;
+      const msg = document.getElementById(prefix + '-ai-msg');
+      if (msg) msg.innerHTML = '<p class="muted">AIは未設定です（APIキーの登録が済むと使えるようになります）。</p>';
+    }
+  })();
+  btn.onclick = async () => {
+    const ta = document.getElementById(textareaId);
+    const msg = document.getElementById(prefix + '-ai-msg');
+    const cur = ta.value.trim();
+    if (cur && cur !== String(initialText || '').trim() && !confirm('いま入っている文面を、AIの下書きで置き換えます。よろしいですか？')) return;
+    const hint = document.getElementById(prefix + '-ai-hint').value.trim();
+    btn.disabled = true; const label = btn.textContent; btn.textContent = '✨ 作成中…（30秒〜1分）';
+    msg.innerHTML = '';
+    const res = await callApi('adminAiDraftNotice', Object.assign({ hint }, getTarget()));
+    btn.disabled = false; btn.textContent = label;
+    if (!res.ok) {
+      msg.innerHTML = `<p class="warn" style="white-space:pre-wrap;">${escapeHtml(aiErrorText(res))}</p>`;
+      return;
+    }
+    ta.value = res.notice;
+    ta.dispatchEvent(new Event('input'));
+    const cautions = (res.cautions || []).filter(Boolean);
+    msg.innerHTML = `
+        <div class="card warn" style="margin-top:8px;">
+          <p><strong>AIが書いた下書きです。</strong>日時・金額・申込方法を、資料と見比べてから使ってください。気に入らなければ、希望を書いてもう一度押せます。</p>
+          ${cautions.length ? `<p>確かめてほしい点：</p><ul>${cautions.map(c => `<li>${escapeHtml(c)}</li>`).join('')}</ul>` : ''}
+        </div>`;
+  };
+}
+
+// opts = { text, back, backLabel, remember, label, materialId?, eventId? }（label＝予約一覧に出す見出し）
 async function renderBroadcastCompose(opts) {
   const o = opts || {};
   const initial = o.text || '';
@@ -2329,6 +2398,7 @@ async function renderBroadcastCompose(opts) {
         <p class="muted">送信は取り消せません。配信前に文面と残り通数をご確認ください。</p>
       </div>
       <p class="muted" id="quota-line">残り通数を確認中...</p>
+      ${(o.materialId || o.eventId) && !state.isGuest ? aiDraftBlockHtml('bc') : ''}
       <label>配信する文面 <span class="req">*</span></label>
       <textarea id="bc-text" rows="12" style="width:100%;box-sizing:border-box;">${escapeHtml(initial)}</textarea>
       <p class="hint"><span id="bc-count">0</span>/4900字。リンクを載せると会員はタップで資料一覧を開けます（未承認の方は閲覧できません）。</p>
@@ -2351,6 +2421,7 @@ async function renderBroadcastCompose(opts) {
   const cnt = document.getElementById('bc-count');
   const updateCount = () => { cnt.textContent = String(ta.value.length); };
   ta.addEventListener('input', updateCount); updateCount();
+  if ((o.materialId || o.eventId) && !state.isGuest) wireAiDraft('bc', () => ({ materialId: o.materialId || '', eventId: o.eventId || '' }), 'bc-text', initial);
   document.getElementById('topback').onclick = backFn;
   document.getElementById('back-btn').onclick = backFn;
 
@@ -2556,6 +2627,7 @@ function renderMaterialForm(m) {
       <input id="m-url" type="url" placeholder="https://drive.google.com/..." value="${escapeAttr(cur.url)}">`}
       <p class="hint">資料はすべて会員限定です（登録会員のみ閲覧）。</p>
       <label>LINE通知の文面（任意）</label>
+      ${m && !state.isGuest ? aiDraftBlockHtml('m') : ''}
       <textarea id="m-notice" rows="10" style="width:100%;box-sizing:border-box;font-size:0.95rem;line-height:1.5;padding:10px;" maxlength="5000" placeholder="空欄なら「新しい資料を公開しました」の定型文になります">${escapeHtml(cur.noticeText || '')}</textarea>
       <p class="hint">「📢 LINEにて通知」を押したときに、最初から入っている文面です（送る前に直せます）。友だち全員に届くので、個人の携帯番号などは書かないでください。</p>
       <label class="check"><input type="checkbox" id="m-pub" ${cur.status !== '非公開' ? 'checked' : ''}> 公開する（オフで非公開＝会員にも表示されません）</label>
@@ -2566,6 +2638,7 @@ function renderMaterialForm(m) {
     </section>
   `;
   document.getElementById('back-btn').onclick = renderAdminMaterials;
+  if (m && !state.isGuest) wireAiDraft('m', () => ({ materialId: m.id, eventId: document.getElementById('m-event').value || '' }), 'm-notice', cur.noticeText || '');
   // 選んだファイル（順番つき）。選び直すたびに後ろへ足す
   const picked = [];
   const drawPicked = () => {
