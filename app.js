@@ -2592,7 +2592,8 @@ function newBadge() { return `<span class="newbadge">NEW</span>`; }
 // 資料がNEW＝直近31日に登録 または ひもづく行事がこれから（募集中・開催待。終了で自動的に消える）
 function isNewMaterial(m) { return isNewByDate(m && m.publishedAt) || !!(m && m.eventOpen); }
 
-function renderMaterialForm(m) {
+function renderMaterialForm(m, opts) {
+  opts = opts || {};
   const cur = m || { title: '', category: 'イベント', url: '', status: '公開' };
   const isFileMat = !!(m && m.isFile);
   // 既存資料が一覧外の旧カテゴリ（例：しおり）を持つ場合は先頭に足して保持
@@ -2601,6 +2602,7 @@ function renderMaterialForm(m) {
   $app.innerHTML = `
     <section class="screen">
       <h1>${m ? '資料の編集' : '資料の追加'}</h1>
+      ${opts.justSaved ? `<div class="card" id="m-saved"><p><strong>✅ 資料を保存しました</strong></p><p class="muted">続けて、下の「✨ AIで下書きを作る」でLINE通知の文面を作れます。文面がいらなければ「‹ 戻る」で一覧に戻ってください。</p></div>` : ''}
       <label>タイトル <span class="req">*</span></label>
       <input id="m-title" value="${escapeAttr(cur.title)}">
       <label>カテゴリ</label>
@@ -2628,6 +2630,7 @@ function renderMaterialForm(m) {
       <p class="hint">資料はすべて会員限定です（登録会員のみ閲覧）。</p>
       <label>LINE通知の文面（任意）</label>
       ${m && !state.isGuest ? aiDraftBlockHtml('m') : ''}
+      ${!m && !state.isGuest ? '<p class="hint">ファイルを選んで文面を<strong>空欄のまま保存</strong>すると、続けて「✨ AIで下書きを作る」画面に移ります（AIは保存したファイルを読んで書きます）。</p>' : ''}
       <textarea id="m-notice" rows="10" style="width:100%;box-sizing:border-box;font-size:0.95rem;line-height:1.5;padding:10px;" maxlength="5000" placeholder="空欄なら「新しい資料を公開しました」の定型文になります">${escapeHtml(cur.noticeText || '')}</textarea>
       <p class="hint">「📢 LINEにて通知」を押したときに、最初から入っている文面です（送る前に直せます）。友だち全員に届くので、個人の携帯番号などは書かないでください。</p>
       <label class="check"><input type="checkbox" id="m-pub" ${cur.status !== '非公開' ? 'checked' : ''}> 公開する（オフで非公開＝会員にも表示されません）</label>
@@ -2639,6 +2642,7 @@ function renderMaterialForm(m) {
   `;
   document.getElementById('back-btn').onclick = renderAdminMaterials;
   if (m && !state.isGuest) wireAiDraft('m', () => ({ materialId: m.id, eventId: document.getElementById('m-event').value || '' }), 'm-notice', cur.noticeText || '');
+  if (opts.justSaved) { const ai = document.getElementById('m-ai'); if (ai && ai.scrollIntoView) ai.scrollIntoView({ block: 'center' }); }
   // 選んだファイル（順番つき）。選び直すたびに後ろへ足す
   const picked = [];
   const drawPicked = () => {
@@ -2693,6 +2697,12 @@ function renderMaterialForm(m) {
         // 文面は長くなるのでURLに載せず、アップロード後に別の呼び出しで保存する
         const r2 = await callApi('adminUpsertMaterial', { id: res.id, title, url: '', category, status, eventId, noticeText });
         if (!r2.ok) alert('ファイルは保存しましたが、LINE通知の文面を保存できませんでした（' + (r2.error || 'unknown') + '）。資料の「編集」から入れ直してください。');
+      }
+      if (res.ok && !noticeText && !state.isGuest && res.id) {
+        // 文面が空なら、保存した資料の編集画面に移って、そのままAIで下書きを作れるようにする
+        const r3 = await callApi('adminListAllMaterials', {});
+        const saved = r3.ok ? (r3.materials || []).find(x => x.id === res.id) : null;
+        if (saved) { state.adminMaterials = r3.materials; renderMaterialForm(saved, { justSaved: true }); return; }
       }
       if (res.ok) { renderAdminMaterials(); }
       else { alert('アップロードに失敗しました：' + (res.error || 'unknown')); btn.disabled = false; btn.textContent = '保存'; }
