@@ -639,12 +639,14 @@ async function renderDocs() {
     <section class="screen">
       ${topBar('お役立ち資料', 'マイページ')}
       <h1>お役立ち資料</h1>
-      ${body}
+      ${mats.length ? `<div class="toolbar"><input class="search-input" id="doc-q" type="search" style="flex:1" placeholder="資料を検索（タイトル・中身）…"></div><div id="doc-hint"></div>` : ''}
+      <div id="doc-list">${body}</div>
       <button class="btn back" id="home-btn" style="margin-top:24px;">‹ マイページ</button>
     </section>
   `;
   document.getElementById('topback').onclick = goHome;
   document.getElementById('home-btn').onclick = goHome;
+  wireDocSearch(mats);
   document.querySelectorAll('button.doc-link').forEach(b => {
     b.onclick = async () => {
       // 承認会員にだけ、開けるURL（R2は署名付き）を発行してから開く
@@ -653,6 +655,45 @@ async function renderDocs() {
       else { alert('資料を開けませんでした：' + (res.error || 'unknown')); }
     };
   });
+}
+
+// 会員の資料検索：タイトル・カテゴリはその場で、中身（AIの文字起こし）はサーバーで探す
+function wireDocSearch(mats) {
+  const q = document.getElementById('doc-q');
+  if (!q) return;
+  const hint = document.getElementById('doc-hint');
+  let timer = null, seq = 0;
+  const apply = (hits) => {
+    const s = q.value.trim().toLowerCase();
+    const snip = {};
+    (hits || []).forEach(h => { snip[h.id] = h.snippet || ''; });
+    let shown = 0;
+    document.querySelectorAll('#doc-list button.doc-link').forEach(b => {
+      const m = mats.find(x => x.id === b.dataset.id) || {};
+      const inTitle = !s || (String(m.title || '') + ' ' + String(m.category || '')).toLowerCase().includes(s);
+      const inBody = Object.prototype.hasOwnProperty.call(snip, m.id);
+      const show = inTitle || inBody;
+      b.style.display = show ? '' : 'none';
+      if (show) shown++;
+      let sn = b.querySelector('.doc-snip');
+      if (inBody && s && snip[m.id]) {
+        if (!sn) { sn = document.createElement('span'); sn.className = 'doc-snip muted'; sn.style.cssText = 'display:block;font-size:0.85rem;margin-top:2px;'; b.querySelector('.cat-tx').appendChild(sn); }
+        sn.textContent = '本文：' + snip[m.id];
+      } else if (sn) sn.remove();
+    });
+    hint.innerHTML = !s ? '' : (shown ? (Object.keys(snip).length ? '<p class="hint">「本文：」は、資料をAIで文字に起こした中から見つけた箇所です。正確な内容は資料を開いてご確認ください。</p>' : '') : '<p class="muted">見つかりませんでした。言葉を変えてお試しください。</p>');
+  };
+  q.oninput = () => {
+    apply(null);
+    clearTimeout(timer);
+    const s = q.value.trim();
+    if (s.length < 2) return;
+    const my = ++seq;
+    timer = setTimeout(async () => {
+      const r = await callApi('searchMaterials', { q: s });
+      if (my === seq && r && r.ok) apply(r.hits);
+    }, 400);
+  };
 }
 
 // ===== 画面: 一覧系の読み込みエラー =====
@@ -1522,7 +1563,7 @@ async function saveExtractedAsMaterial(file, eventName, eventId) {
   try { const evs = await callApi('adminListEvents', {}); if (evs.ok) state.adminEvents = evs.events || []; } catch (e) { /* noop */ }
   const r3 = await callApi('adminListAllMaterials', {});
   const saved = r3.ok ? (r3.materials || []).find(x => x.id === up.id) : null;
-  if (saved) { state.adminMaterials = r3.materials; return renderMaterialForm(saved, { justSaved: true, savedText: '行事と、案内の資料を保存しました' }); }
+  if (saved) { state.adminMaterials = r3.materials; return renderMaterialForm(saved, { justSaved: true, autoTranscribe: true, savedText: '行事と、案内の資料を保存しました' }); }
   renderAdminEvents();
 }
 
@@ -2325,7 +2366,7 @@ function materialCard(m) {
     <div class="card${isPub ? '' : ' warn'}">
       <p><strong>${escapeHtml(m.title)}</strong>${isNewMaterial(m) ? newBadge() : ''}</p>
       <p>${categoryChip(m.category)} <span class="muted">${m.isFile ? '📎アップロード' : 'リンク'}・${escapeHtml(m.publishedAt || '')}</span>${m.eventName ? ` <span class="muted">／🔗 ${escapeHtml(m.eventName)}</span>` : ''}</p>
-      <p class="muted" style="word-break:break-all;">${m.isFile ? '（Cloudflareに保管・認証配信）' : escapeHtml(m.url)}</p>
+      <p class="muted" style="word-break:break-all;">${m.isFile ? '（Cloudflareに保管・認証配信）' : escapeHtml(m.url)}${m.isFile ? (m.hasBodyText ? '　🔎本文あり' : '　<span title="文字起こしがまだです">🔎本文なし</span>') : ''}</p>
       <div class="actions" style="margin-top:6px;">
         <button class="chip ${isPub ? 'on' : 'off'} mat-toggle" data-id="${escapeAttr(m.id)}">${icon(isPub ? 'check' : 'ban')}${isPub ? '公開中' : '非公開'}</button>
         <button class="chip mat-edit" data-id="${escapeAttr(m.id)}">${icon('edit')}編集</button>
@@ -2445,6 +2486,8 @@ const AI_ERRORS = {
   too_large: 'ファイルが大きすぎます（20MBまで）。',
   empty_file: 'ファイルが空です。',
   forbidden: '管理者だけが使えます。',
+  not_a_file: 'リンクの資料は文字起こしできません（アップロードしたファイルだけです）。',
+  material_not_found: '資料が見つかりません。',
   network_error: '通信に失敗しました。時間をおいて、もう一度お試しください。',
 };
 function aiErrorText(res) {
@@ -2737,13 +2780,15 @@ function renderMaterialForm(m, opts) {
       <p class="hint">行事にひもづけると、その行事一覧にも資料が表示され、行事が終わるまでは「NEW」が付きます。行事側は「行事の管理」で作成できます。</p>
       ${isFileMat ? `
       <div class="card"><p>アップロード済みファイル：<strong>${escapeHtml(cur.note || cur.title)}</strong></p>
-      <p class="muted">差し替えるときは、新しく「資料を追加」してください。</p></div>` : `
+      <p class="muted">差し替えるときは、新しく「資料を追加」してください。</p></div>
+      ${state.isGuest ? '' : materialTextCardHtml(cur)}` : `
       ${m ? '' : `
       <label>① ファイルをアップロード（PDF等）</label>
       <input id="m-file" type="file" accept="application/pdf,image/jpeg,image/png,image/*" multiple>
       <div id="m-files"></div>
       <p class="hint">ファイルを<strong>2つ以上</strong>選ぶと、上から順に<strong>1つのPDFにまとめて</strong>保存します（例：通知と日程表）。写真（JPEG・PNG）は1枚を1ページにします。続けて選ぶと後ろに足せます。</p>
       <p class="hint">アップロードしたファイルは Cloudflare に安全に保管し、<strong>承認会員だけ</strong>が閲覧できます（リンクが漏れても期限切れ＆認証で保護）。</p>
+      ${state.isGuest ? '' : '<label class="check"><input type="checkbox" id="m-autotext" checked> 保存したら、AIで文字に起こす（会員の資料検索とQ&amp;Aボットで、中身からも探せるようにします）</label>'}
       <label>② または URL（Googleドライブ等の共有リンク）</label>` /* edit-link: just URL */}
       ${m ? '<label>URL（共有リンク）</label>' : ''}
       <input id="m-url" type="url" placeholder="https://drive.google.com/..." value="${escapeAttr(cur.url)}">`}
@@ -2762,6 +2807,7 @@ function renderMaterialForm(m, opts) {
   `;
   document.getElementById('back-btn').onclick = renderAdminMaterials;
   if (m && !state.isGuest) wireAiDraft('m', () => ({ materialId: m.id, eventId: document.getElementById('m-event').value || '' }), 'm-notice', cur.noticeText || '');
+  if (isFileMat && !state.isGuest) wireMaterialText(m, !!opts.autoTranscribe);
   if (opts.justSaved) { const ai = document.getElementById('m-ai'); if (ai && ai.scrollIntoView) ai.scrollIntoView({ block: 'center' }); }
   // 選んだファイル（順番つき）。選び直すたびに後ろへ足す
   const picked = [];
@@ -2812,17 +2858,20 @@ function renderMaterialForm(m, opts) {
         btn.disabled = false; btn.textContent = '保存'; return;
       }
       btn.textContent = 'アップロード中...';
+      const autoEl = document.getElementById('m-autotext');
+      const autoText = !!(autoEl && autoEl.checked);
       const res = await uploadMaterialFile(file, { title, category, status, eventId });
       if (res.ok && noticeText) {
         // 文面は長くなるのでURLに載せず、アップロード後に別の呼び出しで保存する
         const r2 = await callApi('adminUpsertMaterial', { id: res.id, title, url: '', category, status, eventId, noticeText });
         if (!r2.ok) alert('ファイルは保存しましたが、LINE通知の文面を保存できませんでした（' + (r2.error || 'unknown') + '）。資料の「編集」から入れ直してください。');
       }
+      if (res.ok && autoText && noticeText && res.id) callApi('adminAiTranscribeMaterial', { id: res.id }); // 一覧に戻る場合は裏で起こす
       if (res.ok && !noticeText && !state.isGuest && res.id) {
         // 文面が空なら、保存した資料の編集画面に移って、そのままAIで下書きを作れるようにする
         const r3 = await callApi('adminListAllMaterials', {});
         const saved = r3.ok ? (r3.materials || []).find(x => x.id === res.id) : null;
-        if (saved) { state.adminMaterials = r3.materials; renderMaterialForm(saved, { justSaved: true }); return; }
+        if (saved) { state.adminMaterials = r3.materials; renderMaterialForm(saved, { justSaved: true, autoTranscribe: autoText }); return; }
       }
       if (res.ok) { renderAdminMaterials(); }
       else { alert('アップロードに失敗しました：' + (res.error || 'unknown')); btn.disabled = false; btn.textContent = '保存'; }
@@ -2838,6 +2887,69 @@ function renderMaterialForm(m, opts) {
     if (res.ok) { renderAdminMaterials(); }
     else { alert('保存に失敗しました：' + (res.error || 'unknown')); }
   };
+}
+
+// ===== 資料の本文（AIの文字起こし）。会員が見るのはPDFのまま。検索とQ&Aボットの手がかりにだけ使う =====
+function materialTextCardHtml(m) {
+  return `
+      <div class="card" id="m-text">
+        <p><strong>🔎 本文の文字起こし（検索・Q&amp;Aボット用）</strong></p>
+        <p class="muted">会員が見るのはPDFのままです。ここで起こした文字は、会員の資料検索とQ&amp;Aボットが中身から探すときの手がかりにだけ使います。スキャンした資料でも探せるようになります。</p>
+        <p id="m-text-st">${m.hasBodyText ? `✅ 文字起こし済み（${escapeHtml(m.bodyTextAt || '')}）` : 'まだ文字起こししていません。'}</p>
+        <div class="actions">
+          <button class="btn" id="m-text-ai" type="button">${m.hasBodyText ? '✨ AIでやり直す' : '✨ AIで文字に起こす'}</button>
+          <button class="btn" id="m-text-open" type="button">本文を見る・直す</button>
+        </div>
+        <div id="m-text-msg"></div>
+        <div id="m-text-edit" style="display:none;">
+          <textarea id="m-text-ta" rows="12" style="width:100%;box-sizing:border-box;font-size:0.9rem;line-height:1.5;padding:8px;" maxlength="200000"></textarea>
+          <p class="hint">読み違いがあれば直して「本文を保存」を押してください。空にして保存すると、検索・ボットで使わなくなります。</p>
+          <button class="btn primary" id="m-text-save" type="button">本文を保存</button>
+        </div>
+      </div>`;
+}
+
+function wireMaterialText(m, autoStart) {
+  const aiBtn = document.getElementById('m-text-ai');
+  if (!aiBtn) return;
+  const st = document.getElementById('m-text-st');
+  const msg = document.getElementById('m-text-msg');
+  const box = document.getElementById('m-text-edit');
+  const ta = document.getElementById('m-text-ta');
+  const showText = (text) => { ta.value = text || ''; box.style.display = ''; };
+  (async () => {
+    if (!state.aiStatus) { const s = await callApi('adminAiStatus', {}); if (s && s.ok) state.aiStatus = s; }
+    if (state.aiStatus && state.aiStatus.configured === false) { aiBtn.disabled = true; msg.innerHTML = '<p class="muted">AIは未設定です（APIキーの登録が済むと使えるようになります）。</p>'; }
+  })();
+  const run = async () => {
+    aiBtn.disabled = true; const label = aiBtn.textContent; aiBtn.textContent = '✨ 文字起こし中…（ページ数により1〜5分）';
+    msg.innerHTML = '';
+    const res = await callApi('adminAiTranscribeMaterial', { id: m.id });
+    aiBtn.disabled = false; aiBtn.textContent = '✨ AIでやり直す';
+    if (!document.body.contains(aiBtn)) return; // 別の画面に移っていたら何もしない（保存はサーバーで済んでいる）
+    if (!res.ok) { aiBtn.textContent = label; msg.innerHTML = `<p class="warn" style="white-space:pre-wrap;">${escapeHtml(aiErrorText(res))}</p>`; return; }
+    m.hasBodyText = true; m.bodyTextAt = res.at || '';
+    st.textContent = `✅ 文字起こし済み（${res.at || ''}）・${(res.text || '').length.toLocaleString()}字`;
+    msg.innerHTML = '<p class="muted">保存しました。読み違いがないか、ざっと確かめてください（会員が見るのはPDFのままです）。</p>';
+    showText(res.text);
+  };
+  aiBtn.onclick = async () => {
+    if (m.hasBodyText && !confirm('今の本文を、AIの文字起こしで置き換えます。よろしいですか？')) return;
+    run();
+  };
+  document.getElementById('m-text-open').onclick = async () => {
+    if (box.style.display === '') { box.style.display = 'none'; return; }
+    const r = await callApi('adminGetMaterialText', { id: m.id });
+    if (!r.ok) { alert('本文を読み込めませんでした：' + (r.error || 'unknown')); return; }
+    showText(r.text);
+  };
+  document.getElementById('m-text-save').onclick = async () => {
+    const r = await callApi('adminSaveMaterialText', { id: m.id, text: ta.value });
+    if (!r.ok) { alert('本文を保存できませんでした：' + (r.error || 'unknown')); return; }
+    m.hasBodyText = !!ta.value.trim();
+    st.textContent = m.hasBodyText ? '✅ 本文を保存しました（手直し）' : '本文を消しました（検索・ボットでは使いません）。';
+  };
+  if (autoStart && !m.hasBodyText) run();
 }
 
 // PDF結合ライブラリ（pdf-lib・MIT）。同梱の vendor/ から必要なときだけ読み込む
