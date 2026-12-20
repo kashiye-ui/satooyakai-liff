@@ -1286,9 +1286,13 @@ const EVENT_STATUSES = ['募集中', '開催待', '開催済', '中止'];
 const OFFICER_TITLES = ['', '会長', '副会長', '理事', '監事', '事務局'];
 const EVENT_TARGETS = ['全員', '会員のみ'];
 
-function renderEventForm(ev) {
-  const c = ev || {};
+function renderEventForm(ev, opts) {
+  opts = opts || {};
+  // opts.prefill＝PDFから読み取った値（画面の入力に上書きして表示）。opts.extracted＝{ file, warnings }
+  const c = Object.assign({}, ev || {}, opts.prefill || {});
   const multi = !!(c.feeSchedule && Array.isArray(c.feeSchedule.tiers));
+  const wasMulti = !!(ev && ev.feeSchedule && Array.isArray(ev.feeSchedule.tiers)); // 保存済みの料金表があるか
+  const ex = opts.extracted || null;
   const answered = (c.counts && c.counts.households) || 0;
   // 区分別料金表の編集中の状態（画面の入力を読み戻しながら使う）
   const fsState = multi ? JSON.parse(JSON.stringify(c.feeSchedule)) : {
@@ -1305,6 +1309,7 @@ function renderEventForm(ev) {
     <section class="screen">
       ${topBar(ev ? '行事の編集' : '行事の新規作成', '行事一覧')}
       <h1>${ev ? '行事の編集' : '行事の新規作成'}</h1>
+      ${state.isGuest ? '' : eventExtractCardHtml(ev, ex)}
       <label>行事名 <span class="req">*</span></label>
       <input id="ev-name" value="${escapeAttr(c.name)}">
       <label>開催日 <span class="req">*</span></label>
@@ -1367,6 +1372,7 @@ function renderEventForm(ev) {
   document.getElementById('topback').onclick = renderAdminEvents;
   document.getElementById('back-btn').onclick = renderAdminEvents;
   document.getElementById('ev-hybrid').onchange = (e) => { document.getElementById('ev-online').style.display = e.target.checked ? '' : 'none'; };
+  if (!state.isGuest) wireEventExtract(ev);
   wireFeeScheduleEditor(fsState);
   document.getElementById('ev-feemode').onchange = (e) => {
     const tiers = e.target.value === 'tiers';
@@ -1398,16 +1404,126 @@ function renderEventForm(ev) {
       if (fsState.tiers.some(t => [t.fee, t.feeB, t.feeL, t.feeBL].some(v => v != null && (!Number.isInteger(v) || v < 0)))) { alert('料金は0以上の整数（円）で入れてください。'); return; }
       payload.feeSchedule = fsState;
     } else {
-      if (multi && answered && !confirm('区分別の料金をやめて「大人・子ども」の2区分に戻します。申込済みの世帯の区分ごとの人数は使われなくなります。よろしいですか？')) return;
+      if (wasMulti && answered && !confirm('区分別の料金をやめて「大人・子ども」の2区分に戻します。申込済みの世帯の区分ごとの人数は使われなくなります。よろしいですか？')) return;
       payload.adultFee = parseInt(document.getElementById('ev-af').value, 10) || 0;
       payload.childFee = parseInt(document.getElementById('ev-cf').value, 10) || 0;
-      if (multi) payload.feeSchedule = null;
+      if (wasMulti) payload.feeSchedule = null;
     }
     if (ev) payload.id = ev.eventId;
+    const saveDoc = !!(ex && ex.file && document.getElementById('ev-ex-save') && document.getElementById('ev-ex-save').checked);
+    const sbtn = document.getElementById('submit-btn'); sbtn.disabled = true;
     const res = await callApi('adminUpsertEvent', payload);
+    if (res.ok && saveDoc) { sbtn.textContent = '案内を資料として保存中...'; return saveExtractedAsMaterial(ex.file, payload.name, res.id || (ev && ev.eventId)); }
+    sbtn.disabled = false;
     if (res.ok) { renderAdminEvents(); }
     else { alert('保存に失敗しました：' + (res.error || 'unknown')); }
   };
+}
+
+// ===== 案内のPDFから行事の情報を読み取る（AI） =====
+function eventExtractCardHtml(ev, ex) {
+  const warns = ex ? (ex.warnings || []).filter(Boolean) : [];
+  return `
+      <div class="card" id="ev-ex">
+        <p><strong>📄 案内のPDFから読み取る（AI）</strong></p>
+        <p class="muted">届いた案内（PDF・写真）を選んで「読み取る」を押すと、行事名・日時・場所・参加費・締切などをAI（Claude）が読み取って、下の欄に入れます。30秒〜1分ほどかかります。</p>
+        <input id="ev-ex-file" type="file" accept="application/pdf,image/jpeg,image/png" multiple>
+        <p class="hint">2つ以上選ぶと、上から順に1つのPDFにまとめて読ませます（例：通知と日程表）。</p>
+        <button class="btn" id="ev-ex-btn" type="button">📄 読み取る</button>
+        <div id="ev-ex-msg"></div>
+        ${ex ? `
+        <div class="card warn" style="margin-top:8px;">
+          <p><strong>読み取った内容を、下の欄に入れました。</strong>日時・場所・参加費・締切・申込方式を、案内と見比べてから保存してください（まだ保存していません）。</p>
+          ${warns.length ? `<p>確かめてほしい点：</p><ul>${warns.map(w => `<li>${escapeHtml(w)}</li>`).join('')}</ul>` : ''}
+          <label class="check"><input type="checkbox" id="ev-ex-save" ${ev ? '' : 'checked'}> 読み取った案内（${escapeHtml(ex.file.name)}）を、この行事の資料としても保存する（保存のあと、LINE通知文のAI下書きに進みます）</label>
+        </div>` : ''}
+      </div>`;
+}
+
+// 画面に今入っている値（読み取り前の入力を消さないため）
+function readEventFormValues() {
+  const v = (id) => { const el = document.getElementById(id); return el ? el.value : ''; };
+  const hy = document.getElementById('ev-hybrid');
+  return {
+    name: v('ev-name').trim(), date: v('ev-date'), place: v('ev-place').trim(),
+    capacity: parseInt(v('ev-cap'), 10) || 0, deadline: v('ev-deadline'), target: v('ev-target'),
+    signup: v('ev-signup'), status: v('ev-status'), note: v('ev-note').trim(),
+    hybrid: !!(hy && hy.checked), onlineUrl: v('ev-online-url').trim(), onlineInfo: v('ev-online-info').trim(),
+    adultFee: parseInt(v('ev-af'), 10) || 0, childFee: parseInt(v('ev-cf'), 10) || 0,
+  };
+}
+
+async function extractEventFromFile(file) {
+  try {
+    const qs = new URLSearchParams({ filename: file.name }).toString();
+    const res = await fetch(window.APP_CONFIG.GAS_URL.replace(/\/$/, '') + '/ai/extract-event?' + qs, {
+      method: 'POST',
+      headers: { 'Content-Type': file.type || 'application/octet-stream', 'X-Id-Token': state.idToken },
+      body: file,
+    });
+    return await res.json();
+  } catch (e) {
+    return { ok: false, error: 'network_error' };
+  }
+}
+
+function wireEventExtract(ev) {
+  const btn = document.getElementById('ev-ex-btn');
+  if (!btn) return;
+  const msg = document.getElementById('ev-ex-msg');
+  (async () => {
+    if (!state.aiStatus) { const st = await callApi('adminAiStatus', {}); if (st && st.ok) state.aiStatus = st; }
+    if (state.aiStatus && state.aiStatus.configured === false) {
+      btn.disabled = true;
+      msg.innerHTML = '<p class="muted">AIは未設定です（APIキーの登録が済むと使えるようになります）。</p>';
+    }
+  })();
+  btn.onclick = async () => {
+    const files = Array.from(document.getElementById('ev-ex-file').files || []);
+    if (!files.length) { alert('読み取る案内のファイル（PDF・写真）を選んでください。'); return; }
+    const before = readEventFormValues();
+    if ((ev || before.name || before.date) && !confirm('読み取った内容で、いま入っている項目を置き換えます（案内に書かれていない項目は今のままです）。よろしいですか？')) return;
+    btn.disabled = true; const label = btn.textContent;
+    msg.innerHTML = '';
+    let file = files[0];
+    try {
+      if (files.length > 1 || !/pdf|jpe?g|png/i.test(file.type || file.name)) { btn.textContent = 'PDFをまとめています...'; file = await mergeFilesToPdf(files); }
+    } catch (e) {
+      btn.disabled = false; btn.textContent = label;
+      msg.innerHTML = `<p class="warn">${escapeHtml('ファイルを開けませんでした：' + (e && e.message ? e.message : e))}</p>`; return;
+    }
+    if (file.size > 20 * 1024 * 1024) { btn.disabled = false; btn.textContent = label; msg.innerHTML = `<p class="warn">${escapeHtml(AI_ERRORS.too_large)}</p>`; return; }
+    btn.textContent = '📄 読み取り中…（30秒〜1分）';
+    const res = await extractEventFromFile(file);
+    btn.disabled = false; btn.textContent = label;
+    if (!res.ok) { msg.innerHTML = `<p class="warn" style="white-space:pre-wrap;">${escapeHtml(aiErrorText(res))}</p>`; return; }
+    const e = res.event || {}, f = res.fee || {};
+    const pre = Object.assign({}, before);
+    ['name', 'date', 'place', 'deadline', 'note'].forEach(k => { if (e[k]) pre[k] = e[k]; });
+    if (e.target) pre.target = e.target;
+    if (e.signup) pre.signup = e.signup;
+    if (e.hybrid) pre.hybrid = true;
+    if (e.capacity > 0) pre.capacity = e.capacity;
+    if (f.mode === 'simple') { pre.adultFee = f.adultFee || 0; pre.childFee = f.childFee || 0; pre.feeSchedule = null; }
+    else if (f.mode === 'tiers' && Array.isArray(f.tiers) && f.tiers.length) {
+      pre.feeSchedule = { fhb: !!f.fhb, fhbLabel: f.fhbLabel || '', local: !!f.local, localLabel: f.localLabel || '', tiers: f.tiers.map(t => Object.assign({}, t)) };
+    } else if (ev && ev.feeSchedule) { pre.feeSchedule = ev.feeSchedule; }
+    const warnings = (res.warnings || []).slice();
+    if (f.mode === 'tiers' && ev && ev.counts && ev.counts.households) warnings.push('申込済みの世帯があります。料金の区分を変えると、区分ごとの人数が合わなくなることがあります。');
+    renderEventForm(ev, { prefill: pre, extracted: { file, warnings } });
+    const card = document.getElementById('ev-ex'); if (card && card.scrollIntoView) card.scrollIntoView({ block: 'start' });
+  };
+}
+
+// 行事を保存したあと、読み取った案内を資料として保存し、そのままAI下書きの画面へ
+async function saveExtractedAsMaterial(file, eventName, eventId) {
+  const up = await uploadMaterialFile(file, { title: eventName + 'のご案内', category: 'イベント', status: '公開', eventId: eventId || '' });
+  if (!up.ok) { alert('行事は保存しましたが、案内を資料として保存できませんでした（' + (up.error || 'unknown') + '）。「資料の管理」から追加してください。'); return renderAdminEvents(); }
+  try { const evs = await callApi('adminListEvents', {}); if (evs.ok) state.adminEvents = evs.events || []; } catch (e) { /* noop */ }
+  const r3 = await callApi('adminListAllMaterials', {});
+  const saved = r3.ok ? (r3.materials || []).find(x => x.id === up.id) : null;
+  if (saved) { state.adminMaterials = r3.materials; return renderMaterialForm(saved, { justSaved: true, savedText: '行事と、案内の資料を保存しました' }); }
+  renderAdminEvents();
 }
 
 // 区分別料金表の編集欄（行事の編集画面）
@@ -2325,6 +2441,10 @@ const AI_ERRORS = {
   ai_too_long: 'AIの答えが長くなりすぎました。「短く」と希望を入れて、もう一度お試しください。',
   ai_bad_output: 'AIの答えを読み取れませんでした。もう一度お試しください。',
   guest_forbidden: 'ゲストではAIを使えません。',
+  unsupported_file: 'PDF・JPEG・PNG のファイルを選んでください。',
+  too_large: 'ファイルが大きすぎます（20MBまで）。',
+  empty_file: 'ファイルが空です。',
+  forbidden: '管理者だけが使えます。',
   network_error: '通信に失敗しました。時間をおいて、もう一度お試しください。',
 };
 function aiErrorText(res) {
@@ -2602,7 +2722,7 @@ function renderMaterialForm(m, opts) {
   $app.innerHTML = `
     <section class="screen">
       <h1>${m ? '資料の編集' : '資料の追加'}</h1>
-      ${opts.justSaved ? `<div class="card" id="m-saved"><p><strong>✅ 資料を保存しました</strong></p><p class="muted">続けて、下の「✨ AIで下書きを作る」でLINE通知の文面を作れます。文面がいらなければ「‹ 戻る」で一覧に戻ってください。</p></div>` : ''}
+      ${opts.justSaved ? `<div class="card" id="m-saved"><p><strong>✅ ${escapeHtml(opts.savedText || '資料を保存しました')}</strong></p><p class="muted">続けて、下の「✨ AIで下書きを作る」でLINE通知の文面を作れます。文面がいらなければ「‹ 戻る」で一覧に戻ってください。</p></div>` : ''}
       <label>タイトル <span class="req">*</span></label>
       <input id="m-title" value="${escapeAttr(cur.title)}">
       <label>カテゴリ</label>
