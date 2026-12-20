@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>管理者の使い方｜さいたま市里親会 公式LINE</title>
+  <link rel="stylesheet" href="style.css?v=25">
+  <style>
+    .doc { max-width: 760px; margin: 0 auto; padding: 16px 16px 48px; }
+    .doc h1 { font-size: 1.35rem; margin-bottom: 4px; }
+    .doc h2 { font-size: 1.12rem; margin: 32px 0 10px; padding: 6px 10px; background: var(--primary-dark, #2c3e63); color: #fff; border-radius: 6px; }
+    .doc h3 { font-size: 1rem; margin: 20px 0 6px; padding-left: 8px; border-left: 4px solid var(--primary-dark, #2c3e63); }
+    .doc p, .doc li { font-size: 0.96rem; line-height: 1.75; }
+    .doc ol, .doc ul { padding-left: 1.4em; }
+    .doc ol > li { margin-bottom: 6px; }
+    .doc .back { display: inline-block; margin-bottom: 12px; color: var(--primary-dark); text-decoration: none; cursor: pointer; }
+    .doc .note { background: var(--warn-bg, #fff7e6); border: 1px solid var(--warn-border, #f0d9a8); border-radius: 8px; padding: 10px 14px; font-size: 0.92rem; margin: 10px 0; }
+    .doc .tip { background: #eef5ff; border: 1px solid #c9dcf5; border-radius: 8px; padding: 10px 14px; font-size: 0.92rem; margin: 10px 0; }
+    .doc .btnname { display: inline-block; padding: 0 6px; border: 1px solid #b8c2d6; border-radius: 4px; background: #f4f6fa; font-size: 0.9em; white-space: nowrap; }
+    .doc .toc { background: #f7f8fb; border: 1px solid #dde2ec; border-radius: 8px; padding: 10px 16px; }
+    .doc .toc a { color: var(--primary-dark); }
+    .doc .meta { color: var(--muted); font-size: 0.85rem; margin-top: 28px; }
+    .doc table { border-collapse: collapse; width: 100%; font-size: 0.92rem; margin: 8px 0; }
+    .doc th, .doc td { border: 1px solid #dde2ec; padding: 6px 8px; text-align: left; vertical-align: top; }
+    .doc th { background: #f4f6fa; }
+    .doc .printbar { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
+    .doc .printbar button { padding: 8px 14px; border-radius: 6px; border: 1px solid #b8c2d6; background: #fff; font-size: 0.95rem; cursor: pointer; }
+    @media print {
+      .doc .back, .doc .printbar { display: none; }
+      .doc { max-width: none; padding: 0; }
+      .doc h2 { break-after: avoid; background: none; color: #000; border-bottom: 2px solid #000; border-radius: 0; padding: 2px 0; }
+      .doc h3 { break-after: avoid; }
+      .doc .toc { break-after: page; }
+      .doc section.part { break-inside: auto; }
+      .doc li, .doc table, .doc .note, .doc .tip { break-inside: avoid; }
+      body { font-size: 10.5pt; }
+    }
+  </style>
+</head>
+<body>
+  <main class="doc">
+    <a class="back" onclick="history.back()">← 戻る</a>
+    <h1>管理者の使い方</h1>
+    <p>さいたま市里親会 公式LINE（会員アプリ）を、管理者（理事・事務局）が運用するための手引きです。パソコンでもスマホでも、同じ手順でできます。</p>
+    <div class="printbar">
+      <button type="button" onclick="window.print()">🖨 印刷する／PDFで保存する</button>
+    </div>
+
+    <div class="toc">
+      <p><strong>もくじ</strong></p>
+      <ol>
+        <li><a href="#p1">はじめに（管理メニューの開き方）</a></li>
+        <li><a href="#p2">行事の案内が届いたら（いちばんよく使う流れ）</a></li>
+        <li><a href="#p3">資料だけを載せたいとき（会報・総会資料など）</a></li>
+        <li><a href="#p4">LINEで会員に知らせる（今すぐ・予約）</a></li>
+        <li><a href="#p5">料金が区分で分かれる行事</a></li>
+        <li><a href="#p6">会場とオンライン（Zoom）の両方で開く行事</a></li>
+        <li><a href="#p7">申込の管理（参加者一覧・代理入力・支払い）</a></li>
+        <li><a href="#p8">会員名簿と承認</a></li>
+        <li><a href="#p9">Q&amp;Aボットのログ</a></li>
+        <li><a href="#p10">AI（自動で下書き・読み取り）について</a></li>
+        <li><a href="#p11">困ったとき</a></li>
+      </ol>
+    </div>
+
+    <section class="part" id="p1">
+      <h2>1. はじめに（管理メニューの開き方）</h2>
+      <ol>
+        <li>公式LINEのトーク画面の下のメニューから、会員アプリ（マイページ）を開きます。</li>
+        <li>マイページの <span class="btnname">管理メニュー</span> を押します。<br>このボタンは、管理者に登録された人にだけ表示されます。</li>
+      </ol>
+      <p>管理メニューには、次のボタンがあります。</p>
+      <table>
+        <tr><th>ボタン</th><th>できること</th></tr>
+        <tr><td>行事の参加者管理</td><td>行事の作成・編集、申込の状況、参加費の回収、代理入力、CSV出力、行事のお知らせ配信</td></tr>
+        <tr><td>会員名簿</td><td>世帯・会員の一覧、入会の承認、LINEのない世帯の代理登録、CSV出力</td></tr>
+        <tr><td>資料の管理</td><td>会報・案内・しおりなどの追加、公開／非公開、資料のお知らせ配信</td></tr>
+        <tr><td>お知らせを配信</td><td>行事・資料に関係ない、一般のお知らせをLINEで配信</td></tr>
+        <tr><td>Q&amp;Aボットのログ</td><td>会員がボットに聞いた質問と、その回答の記録</td></tr>
+      </table>
+      <div class="note">管理メニューでは、会員の氏名・電話番号などの個人情報を扱います。人前で画面を開きっぱなしにしない、CSVを不用意に人に渡さない、など取り扱いにご注意ください。</div>
+    </section>
+
+    <section class="part" id="p2">
+      <h2>2. 行事の案内が届いたら（いちばんよく使う流れ）</h2>
+      <p>案内のPDF（または写真）が1つあれば、<strong>行事の登録 → 資料の登録 → LINEのお知らせ</strong>まで、続けてできます。</p>
+
+      <h3>① 行事を作る（PDFから読み取る）</h3>
+      <ol>
+        <li>管理メニュー → <span class="btnname">行事の参加者管理</span> → <span class="btnname">行事を新規作成</span> を押します。</li>
+        <li>いちばん上の「📄 案内のPDFから読み取る（AI）」で、届いた案内のファイルを選びます。<br>通知と日程表のように<strong>2つ以上選ぶと、上から順に1つにまとめて</strong>読ませます。</li>
+        <li><span class="btnname">📄 読み取る</span> を押します。30秒〜1分ほどで、行事名・開催日・場所・参加費・申込締切・申込方式などが下の欄に入ります。</li>
+        <li><strong>入った内容を、案内と見比べて確かめます。</strong>「確かめてほしい点」が出ていたら、特によく見てください（曜日と日付が合わない、年が書かれていない、など）。</li>
+        <li>「読み取った案内を、この行事の資料としても保存する」にチェックが入っていることを確かめます。</li>
+        <li>いちばん下の <span class="btnname">保存</span> を押します。</li>
+      </ol>
+      <div class="tip">申込方式の選び方：会員がアプリで出欠を答える行事は「アプリで出欠を受け付ける」。申込書・FAX・電話など、外で申し込む行事は「案内のみ」にします。</div>
+
+      <h3>② お知らせの文面を作る（AIで下書き）</h3>
+      <p>保存すると、そのまま案内の資料の画面に移り、「✅ 行事と、案内の資料を保存しました」と出ます。</p>
+      <ol>
+        <li><span class="btnname">✨ AIで下書きを作る</span> を押します。30秒ほどで、参加を呼びかける文面が「LINE通知の文面」の欄に入ります。<br>「もっと短く」「子どもが楽しめる点を強調」など、希望を書いてから押すこともできます。</li>
+        <li><strong>日時・金額・申込方法を、案内と見比べて確かめ、必要なら直します。</strong>「確かめてほしい点」もよく読んでください。</li>
+        <li>いちばん下の <span class="btnname">保存</span> を押します。</li>
+      </ol>
+      <div class="note">AIの下書きは、保存も配信もしません。会員に届く前に、必ず人が読んで確かめてください。友だち全員に届くので、個人の携帯番号などは載せないでください。</div>
+
+      <h3>③ LINEで知らせる</h3>
+      <ol>
+        <li>資料の一覧（管理メニュー → <span class="btnname">資料の管理</span>）で、その資料の <span class="btnname">LINEにて通知</span> を押します。<br>②で保存した文面が、最初から入っています。</li>
+        <li>配信のタイミング（今すぐ／日時を指定して予約）を選び、<span class="btnname">この内容で配信する</span> を押します。<br>くわしくは「<a href="#p4">4. LINEで会員に知らせる</a>」を見てください。</li>
+      </ol>
+
+      <h3>手で行事を作るとき</h3>
+      <p>案内のPDFがないときは、「行事を新規作成」の画面で、行事名・開催日・場所・参加費・申込締切などを手で入れて <span class="btnname">保存</span> します。あとから資料を足すときは「<a href="#p3">3. 資料だけを載せたいとき</a>」で「関連する行事」を選んでください。</p>
+    </section>
+
+    <section class="part" id="p3">
+      <h2>3. 資料だけを載せたいとき（会報・総会資料など）</h2>
+      <ol>
+        <li>管理メニュー → <span class="btnname">資料の管理</span> → <span class="btnname">資料を追加</span> を押します。</li>
+        <li>タイトルとカテゴリを入れます。行事の資料なら「関連する行事」も選びます（行事の一覧にも資料が出ます）。</li>
+        <li>「① ファイルをアップロード」でファイルを選びます。<br>
+          ・<strong>2つ以上選ぶと、上から順に1つのPDFにまとめて</strong>保存します。<span class="btnname">↑</span> で順番を変え、<span class="btnname">外す</span> で取り消せます。<br>
+          ・写真（JPEG・PNG）は、1枚を1ページにします。<br>
+          ・Googleドライブなどの共有リンクを載せるときは「② または URL」に入れます。</li>
+        <li>「保存したら、AIで文字に起こす」は、チェックを入れたままにします（下の説明を見てください）。</li>
+        <li>お知らせの文面を自分で書かないなら、<strong>文面は空欄のまま</strong> <span class="btnname">保存</span> を押します。<br>そのまま資料の画面に移るので、<span class="btnname">✨ AIで下書きを作る</span> で文面を作れます（2-②と同じです）。</li>
+      </ol>
+      <p>資料はすべて<strong>会員限定</strong>です。承認された会員だけが開けます。「公開する」のチェックを外すと、会員には表示されません（作りかけのときなど）。</p>
+
+      <h3>本文の文字起こし（検索・Q&amp;Aボット用）</h3>
+      <p>スキャンした資料は、そのままでは中の文字で探せません。AIで文字に起こしておくと、次のことができるようになります。</p>
+      <ul>
+        <li>会員が「お役立ち資料」の検索欄で、資料の<strong>中身からも</strong>探せる（例：「会費」「サロン」）。</li>
+        <li>Q&amp;Aボットが、資料の中身を手がかりに答えられる。</li>
+      </ul>
+      <p>会員が見るのは、これまでどおり<strong>PDFのまま</strong>です。起こした文字は、探すときの手がかりにだけ使います。</p>
+      <ul>
+        <li>資料の編集画面の「🔎 本文の文字起こし」で、<span class="btnname">✨ AIで文字に起こす</span>（やり直し）、<span class="btnname">本文を見る・直す</span> ができます。</li>
+        <li>読み違いがあれば直して <span class="btnname">本文を保存</span>。空にして保存すると、検索・ボットで使わなくなります。</li>
+        <li>資料の一覧の「🔎本文あり／本文なし」で、文字起こしが済んでいるか分かります。</li>
+      </ul>
+
+      <h3>資料を差し替えるとき</h3>
+      <p>アップロードしたファイルは、あとから入れ替えられません。新しく「資料を追加」し、古いほうは「公開中」のボタンを押して非公開にしてください。</p>
+    </section>
+
+    <section class="part" id="p4">
+      <h2>4. LINEで会員に知らせる（今すぐ・予約）</h2>
+      <p>お知らせは、公式LINEの<strong>友だち全員</strong>に一斉に届きます。<strong>送ったあとは取り消せません。</strong></p>
+      <ol>
+        <li>次のどれかで、配信の画面を開きます。
+          <ul>
+            <li>資料の一覧の <span class="btnname">LINEにて通知</span>（資料のお知らせ）</li>
+            <li>行事の一覧の <span class="btnname">LINEにて通知</span>（行事のお知らせ）</li>
+            <li>管理メニューの <span class="btnname">お知らせを配信</span>（一般のお知らせ）</li>
+          </ul>
+        </li>
+        <li>文面を確かめます。<span class="btnname">✨ AIで下書きを作る</span> で作り直すこともできます。</li>
+        <li>「配信のタイミング」を選びます。
+          <ul>
+            <li><strong>今すぐ配信する</strong></li>
+            <li><strong>日時を指定して予約する</strong>：日本時間で指定します。指定した時刻から1〜2分のうちに届きます。</li>
+          </ul>
+        </li>
+        <li><span class="btnname">この内容で配信する</span> を押します。</li>
+      </ol>
+      <ul>
+        <li>予約した配信は、画面の下の「予約中の配信」に並びます。送る前なら、そこから取り消せます。</li>
+        <li>画面に「残り通数」が出ます。月に送れる通数には上限があるので、多くなりすぎないようにします。</li>
+        <li>文面にアプリのリンク（https://liff.line.me/…）を入れると、会員はタップで行事や資料を開けます。</li>
+      </ul>
+      <div class="note">オンライン（Zoom）の参加リンク・ミーティングID・パスコードは、一斉配信の文面に書かないでください。リンクは、オンラインで申し込んだ世帯にだけアプリで表示されます（<a href="#p6">6.</a>）。</div>
+    </section>
+
+    <section class="part" id="p5">
+      <h2>5. 料金が区分で分かれる行事</h2>
+      <p>「里親・大人」「委託中の子」「実子・中学生以下」など、料金が3つ以上の区分に分かれる行事の設定です。PDFから読み取った場合は、自動で入ります（必ず確かめてください）。</p>
+      <ol>
+        <li>行事の編集画面の「参加費」で「区分ごとに設定（年齢・立場などで分ける）」を選びます。</li>
+        <li>区分ごとに、区分名と料金（円）を入れます。<span class="btnname">＋ 区分を追加</span> で行を足し、<span class="btnname">↑ 上へ</span> で順番を変え、<span class="btnname">削除</span> で消します。無料の区分は 0 にします。</li>
+        <li>大人として人数を数える区分には「大人として数える」にチェックを入れます。</li>
+        <li>会員の種類（例：ファミリーホームB会員）で料金が変わるときは、そのチェックを入れて、別の料金欄に入れます。</li>
+        <li>参加のしかた（例：バスを使わず現地集合）で料金が変わるときも、同じようにチェックを入れて入れます。</li>
+        <li>別の料金欄を空欄にすると、ふつうの料金と同じになります。</li>
+      </ol>
+      <div class="note">すでに申込がある行事で料金を変えても、申込済みの世帯の合計額は自動では変わりません（その世帯が回答し直すか、代理入力で保存し直すと計算し直されます）。区分を消すと、その区分の人数は数えられなくなります。</div>
+    </section>
+
+    <section class="part" id="p6">
+      <h2>6. 会場とオンライン（Zoom）の両方で開く行事</h2>
+      <ol>
+        <li>先にZoomでミーティングを作り、招待URL・ミーティングID・パスコードを用意します。</li>
+        <li>行事の編集画面で「ハイブリッド開催（会場＋オンライン）」にチェックを入れます。</li>
+        <li>「オンライン視聴リンク」にZoomの招待URL（https:// から始まるもの）を入れます。</li>
+        <li>必要なら「視聴の案内」に、ミーティングID・パスコード・入室時の注意を書きます。</li>
+        <li><span class="btnname">保存</span> します。</li>
+      </ol>
+      <ul>
+        <li>会員は申込のときに「会場」か「オンライン」を選びます。</li>
+        <li>視聴リンクと案内は、<strong>オンラインで申し込んだ世帯にだけ</strong>アプリで表示されます。</li>
+        <li>参加者一覧では、会場とオンラインの人数が分かれて表示されます。</li>
+        <li>LINEのない会員には、視聴の案内を事務局からメールでお送りください。</li>
+      </ul>
+    </section>
+
+    <section class="part" id="p7">
+      <h2>7. 申込の管理（参加者一覧・代理入力・支払い）</h2>
+      <ul>
+        <li><strong>参加者一覧</strong>：行事の一覧の <span class="btnname">参加者一覧</span> で、申込んだ世帯・人数・参加費の合計が見られます。</li>
+        <li><strong>支払い</strong>：一覧の「支払」の済／未は、タップで切り替えられます。</li>
+        <li><strong>代理入力</strong>：電話や紙で申込を受けたときは、代理入力で世帯を選び、その世帯の代わりに出欠と人数を入れます。</li>
+        <li><strong>CSV</strong>：一覧はCSVでダウンロードでき、Excelで開けます。</li>
+      </ul>
+      <h3>行事の状態（ステータス）</h3>
+      <table>
+        <tr><th>状態</th><th>意味</th></tr>
+        <tr><td>募集中</td><td>会員が申込できます。</td></tr>
+        <tr><td>開催待</td><td>申込は締め切ったが、開催はこれから。会員の申込ボタンは消えますが、参加者一覧・資料は見られ、代理入力はできます。<strong>申込締切の翌日に自動でこの状態になります。</strong></td></tr>
+        <tr><td>開催済</td><td>開催日を過ぎた行事。<strong>開催日の翌日に自動でこの状態になります。</strong></td></tr>
+        <tr><td>中止</td><td>中止になった行事。手で選びます。</td></tr>
+      </table>
+    </section>
+
+    <section class="part" id="p8">
+      <h2>8. 会員名簿と承認</h2>
+      <ul>
+        <li>会員がLINEから登録すると「承認待ち」になります。管理メニューのいちばん上に「承認待ちが○件あります」と出るので、押して会員名簿で <strong>承認</strong> か <strong>却下</strong> を選びます。</li>
+        <li>承認されるまで、その会員は資料を開けず、行事にも申込めません。</li>
+        <li>LINEを使っていない世帯は、会員名簿の <span class="btnname">LINEなし世帯の登録</span> で代わりに登録できます。</li>
+        <li>ほかの理事を管理者にするときは、会員名簿でその人の <span class="btnname">管理者にする</span> を押します。管理者は、会員の個人情報も見られるようになるので、必要な人だけにしてください。</li>
+        <li>名簿は <span class="btnname">CSVをダウンロード</span> で出力できます。</li>
+      </ul>
+    </section>
+
+    <section class="part" id="p9">
+      <h2>9. Q&amp;Aボットのログ</h2>
+      <ul>
+        <li>会員が公式LINEのトークで質問すると、ボットが資料などをもとに答えます。</li>
+        <li>管理メニューの <span class="btnname">Q&amp;Aボットのログ</span> で、質問と回答の記録が見られます。</li>
+        <li>ボットに質問があると、管理者のLINEにも知らせが届きます。「本人に届いていません」「事務局対応が必要です」と出たときは、事務局から連絡してください。</li>
+        <li>ボットの答えがおかしいときは、資料の文字起こし（<a href="#p3">3.</a>）が抜けていたり、読み違いがあったりすることがあります。</li>
+      </ul>
+    </section>
+
+    <section class="part" id="p10">
+      <h2>10. AI（自動で下書き・読み取り）について</h2>
+      <p>次の3つで、AI（Anthropic社のClaude）を使っています。</p>
+      <table>
+        <tr><th>機能</th><th>かかる時間</th><th>費用の目安（1回）</th></tr>
+        <tr><td>LINEの文面の下書き</td><td>30秒ほど</td><td>約10円</td></tr>
+        <tr><td>PDFから行事の情報を読み取る</td><td>20秒〜1分</td><td>約10円</td></tr>
+        <tr><td>資料の文字起こし</td><td>1〜2ページで10秒ほど、長い資料は数分</td><td>1〜2ページで約10円、20ページで50〜100円</td></tr>
+      </table>
+      <ul>
+        <li>使いすぎを防ぐため、<strong>全員の合計で1日60回まで</strong>にしています。</li>
+        <li>AIに渡すのは、<strong>会員に配る予定の資料と、行事の情報だけ</strong>です。名簿・出欠などの個人情報は渡しません。</li>
+        <li>AIは間違えることがあります。<strong>日時・金額・申込方法は、必ず人が案内と見比べてから</strong>使ってください。</li>
+        <li>ゲスト（共有パスコード）でログインしているときは、AIは使えません。</li>
+        <li>費用は、里親会のAnthropicのアカウントの残高（クレジット）から引かれます。残高が少なくなると、AIのボタンを押したときに「残高不足などが考えられます」と出ます。</li>
+      </ul>
+    </section>
+
+    <section class="part" id="p11">
+      <h2>11. 困ったとき</h2>
+      <table>
+        <tr><th>こんなとき</th><th>こうしてください</th></tr>
+        <tr><td>管理メニューのボタンが出ない</td><td>管理者に登録されていません。いまの管理者に、会員名簿で「管理者にする」を押してもらってください。</td></tr>
+        <tr><td>「AIは未設定です」と出る</td><td>AIのキーが登録されていません。システムの担当者に連絡してください。</td></tr>
+        <tr><td>「今日のAIの利用回数の上限に達しました」</td><td>翌日にまた使えます。急ぐときは、文面を手で書いてください。</td></tr>
+        <tr><td>「AIが混み合っています」</td><td>少し待ってから、もう一度押してください。</td></tr>
+        <tr><td>LINEで開くと、ログインし直しを求められる</td><td>しばらく使わないとログインが切れます。画面の案内どおりにログインし直してください。</td></tr>
+        <tr><td>間違えて配信してしまった</td><td>配信は取り消せません。訂正のお知らせを配信してください。</td></tr>
+        <tr><td>間違えて予約してしまった</td><td>配信の画面の下の「予約中の配信」から取り消せます（送られる前まで）。</td></tr>
+      </table>
+      <p>このほか分からないことは、事務局（048-711-2489）にお問い合わせください。</p>
+    </section>
+
+    <p class="meta">2026年12月20日 作成。機能が増えたら、この手引きも更新します。</p>
+  </main>
+</body>
+</html>

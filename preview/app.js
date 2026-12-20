@@ -696,6 +696,38 @@ function wireDocSearch(mats) {
   };
 }
 
+// ===== 画面: 管理者の使い方（手引き）。ページは manual.html。自分のLINEに送って、印刷・PDF保存もできる =====
+function renderAdminManual() {
+  document.body.classList.add('lean');
+  $app.innerHTML = `
+    <section class="screen">
+      ${topBar('管理者の使い方', '管理メニュー')}
+      <h1>管理者の使い方</h1>
+      <p>行事の案内が届いてから、行事・資料の登録、LINEのお知らせまでの手順をまとめた手引きです。</p>
+      <button class="btn primary" id="man-open">📘 使い方をひらく</button>
+      ${state.isGuest ? '' : `
+      <div class="card" style="margin-top:16px;">
+        <p><strong>自分のLINEに送る</strong></p>
+        <p class="muted">手引きのリンクを、あなたのLINE（公式LINEとのトーク）に送ります。パソコンのLINEで開けば、印刷やPDFでの保存ができます（手引きの上の「🖨 印刷する／PDFで保存する」を押します）。</p>
+        <button class="btn" id="man-send">📩 自分のLINEに送る</button>
+        <div id="man-msg"></div>
+      </div>`}
+      <button class="btn back" id="back-btn" style="margin-top:24px;">‹ 管理メニュー</button>
+    </section>`;
+  document.getElementById('topback').onclick = renderAdminHome;
+  document.getElementById('back-btn').onclick = renderAdminHome;
+  document.getElementById('man-open').onclick = () => openUrl(new URL(window.GUEST_MODE ? '../manual.html' : 'manual.html', location.href).href, false);
+  const sb = document.getElementById('man-send');
+  if (sb) sb.onclick = async () => {
+    sb.disabled = true;
+    const r = await callApi('adminSendManualToMe', {});
+    sb.disabled = false;
+    document.getElementById('man-msg').innerHTML = r.ok
+      ? '<p>✅ 送りました。公式LINEのトークをご確認ください。</p>'
+      : `<p class="warn">送れませんでした（${escapeHtml(r.error || 'unknown')}）。少し待ってから、もう一度お試しください。</p>`;
+  };
+}
+
 // ===== 画面: 一覧系の読み込みエラー =====
 function renderActionError(title, err) {
   $app.innerHTML = `
@@ -1211,6 +1243,7 @@ async function renderAdminHome() {
       <button class="card-btn" id="a-materials"><strong>${icon('book')} 資料の管理</strong><span>会報・しおり等の追加・公開/非公開</span></button>
       ${state.isGuest ? '' : `<button class="card-btn" id="a-broadcast"><strong>${icon('send')} お知らせを配信</strong><span>行事・資料に紐づかない一般のお知らせをLINEで配信</span></button>`}
       ${state.isGuest ? '' : `<button class="card-btn" id="a-botlog"><strong>${icon('bell')} Q&Aボットのログ</strong><span>会員がボットに聞いた質問・回答の履歴</span></button>`}
+      <button class="card-btn" id="a-manual"><strong>${icon('book')} 管理者の使い方</strong><span>行事・資料の登録からLINEのお知らせまでの手順（印刷もできます）</span></button>
       ${state.isGuest
         ? `<button class="btn back" id="logout-btn" style="margin-top:24px;">${icon('lock')} ログアウト</button>`
         : `<button class="btn back" id="home-btn" style="margin-top:24px;">‹ マイページ</button>`}
@@ -1227,6 +1260,7 @@ async function renderAdminHome() {
   if (bb) bb.onclick = () => renderBroadcastCompose({ text: '', back: renderAdminHome, backLabel: '管理メニュー', remember: null });
   const blb = document.getElementById('a-botlog');
   if (blb) blb.onclick = renderAdminBotLog;
+  document.getElementById('a-manual').onclick = renderAdminManual;
   const hb = document.getElementById('home-btn');
   if (hb) hb.onclick = goHome;
   const lb = document.getElementById('logout-btn');
