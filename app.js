@@ -649,6 +649,9 @@ async function renderDocs() {
   wireDocSearch(mats);
   document.querySelectorAll('button.doc-link').forEach(b => {
     b.onclick = async () => {
+      // 変更を反映した資料は、まず変更後の内容（文字の版）を見せる
+      const mm = mats.find(x => x.id === b.dataset.id);
+      if (mm && mm.revised) { renderDocText(mm, renderDocs); return; }
       // 承認会員にだけ、開けるURL（R2は署名付き）を発行してから開く
       const res = await callApi('materialUrl', { id: b.dataset.id });
       if (res.ok && res.url) { openUrl(res.url, true); }
@@ -1498,23 +1501,35 @@ function renderEventForm(ev, opts) {
 
 // ===== 行事を直して保存したあと：変わったところを見せて、変更のお知らせ（AI）へ進む =====
 // ev＝保存前の行事（adminListEvents の形）、changes＝サーバーが比べた変更点 [{key,label,before,after}]
-function renderEventChanged(ev, changes, newName) {
+function renderEventChanged(ev, changes, newName, opts) {
   rememberAdmin('events');
+  opts = opts || {};
+  const revised = opts.revised || {}; // 直した資料 { id: { stamped, applied } }
   const name = newName || ev.name || '';
   const files = (ev.materials || []).filter(m => m.isFile);
   const noteable = changes.filter(c => c.key !== 'note');
   const guest = !!state.isGuest;
+  const anyRevised = files.some(f => revised[f.id]);
   $app.innerHTML = `
     <section class="screen">
       ${topBar('行事を保存しました', '行事の管理')}
       <div class="card" id="ec-done"><p><strong>✅ 行事を保存しました</strong>（${escapeHtml(name)}）</p></div>
       <h2 class="sub">変わったところ</h2>
       <ul id="ec-list">${changes.map(c => `<li><strong>${escapeHtml(c.label)}</strong>：${escapeHtml(c.before || '（なし）')} → <strong>${escapeHtml(c.after || '（なし）')}</strong></li>`).join('')}</ul>
+      ${!guest && files.length && noteable.length ? `
+      <div class="card" id="ec-docs">
+        <p><strong>📄 案内の資料も直しますか？</strong></p>
+        <p class="muted">資料（PDF）は変更前の記載のままです。「直す」を押すと、資料の1ページ目に変更の印を付け、AIで文字にした資料（文字の版）の日付なども直せます。先に資料を直してから、お知らせを作るのがおすすめです。</p>
+        ${files.map(f => `
+          <div style="display:flex;align-items:center;gap:8px;padding:6px 0;">
+            <span style="flex:1;word-break:break-all;">「${escapeHtml(f.title)}」${revised[f.id] ? ' <strong>✅ 直しました</strong>' : ''}</span>
+            ${revised[f.id] ? '' : `<button class="btn ec-fix" type="button" data-id="${escapeAttr(f.id)}">直す</button>`}
+          </div>`).join('')}
+      </div>` : ''}
       ${guest ? `<p class="muted">ゲストでは、変更のお知らせ（LINE配信）は作れません。必要なときは管理者にご連絡ください。</p>` : `
       <div class="card" id="ec-card">
         <p><strong>📣 会員さんに変更をお知らせしますか？</strong></p>
         <p class="muted">「お知らせを作る」を押すと、変わったところをもとに、AI（Claude）が「変更のお知らせ」の文面を作ります（20〜40秒ほど）。文面は配信の画面で直してから送れます。まだ送りません。</p>
-        ${files.length && noteable.length ? `<label class="check"><input type="checkbox" id="ec-note" checked> 案内の資料（${files.map(m => '「' + escapeHtml(m.title) + '」').join('、')}）にも、変更があったことを書き添える（題名に「※変更あり」、検索用の文字に変わったところ。PDFの中身はそのまま）</label>` : ''}
         <label>伝えたいこと（任意）</label>
         <input id="ec-hint" maxlength="500" placeholder="例：申込書は前のものをそのまま使えます／中止の理由は台風のためです">
         <div class="actions" style="flex-wrap:wrap;">
@@ -1530,28 +1545,27 @@ function renderEventChanged(ev, changes, newName) {
   const back = () => renderAdminEvents();
   document.getElementById('topback').onclick = back;
   const msg = document.getElementById('ec-msg');
-  const noteDone = { v: false };
-  // 案内の資料への書き添え（チェックがあるときだけ・一度だけ）
-  const applyNote = async () => {
-    const cb = document.getElementById('ec-note');
-    if (!cb || !cb.checked || noteDone.v) return true;
-    const r = await callApi('adminNoteEventChange', { eventId: ev.eventId, changes });
-    if (!r.ok) { alert('資料への書き添えに失敗しました：' + (r.error || 'unknown')); return false; }
-    noteDone.v = true;
-    return true;
-  };
-  document.getElementById('ec-skip').onclick = async () => { if (!guest && !(await applyNote())) return; back(); };
+  document.getElementById('ec-skip').onclick = back;
   if (guest) return;
+  const again = () => renderEventChanged(ev, changes, newName, { revised });
+  document.querySelectorAll('.ec-fix').forEach(b => {
+    b.onclick = () => {
+      const f = files.find(x => x.id === b.dataset.id);
+      renderMaterialRevise({
+        mat: { id: f.id, title: f.title, isFile: true, note: f.note || '' }, changes, back: again, backLabel: '行事の保存のあと',
+        onDone: (r) => { revised[f.id] = r; again(); },
+      });
+    };
+  });
   const label = '変更：' + name;
   const toCompose = (text, cautions) => renderBroadcastCompose({
     text, back, backLabel: '行事の管理', remember: 'events', label, cautions,
-    intro: noteDone.v ? '案内の資料にも、変更があったことを書き添えました。' : '',
+    intro: anyRevised ? '案内の資料も直しました（1ページ目に変更の印・文字の版）。' : '',
   });
   document.getElementById('ec-plain').onclick = async () => {
-    if (!(await applyNote())) return;
     const lines = [`【さいたま市里親会】変更のお知らせ`, '', `「${name}」の内容が、次のとおり変わりました。`, ''];
     noteable.forEach(c => lines.push(`・${c.label}：${c.before || '（なし）'} → ${c.after || '（なし）'}`));
-    if (files.length) lines.push('', 'ご案内の資料は、変更前の記載のままです。');
+    if (files.length) lines.push('', anyRevised ? 'ご案内の資料にも、変更の印を付けました。' : 'ご案内の資料は、変更前の記載のままです。');
     lines.push('', 'よろしくお願いいたします。');
     toCompose(lines.join('\n'), []);
   };
@@ -1566,12 +1580,257 @@ function renderEventChanged(ev, changes, newName) {
   aiBtn.onclick = async () => {
     aiBtn.disabled = true; const t = aiBtn.textContent; aiBtn.textContent = '📣 作成中…（20〜40秒）';
     msg.innerHTML = '';
-    if (!(await applyNote())) { aiBtn.disabled = false; aiBtn.textContent = t; return; }
     const hint = document.getElementById('ec-hint').value.trim();
-    const res = await callApi('adminAiDraftChangeNotice', { eventId: ev.eventId, changes, hint });
+    const res = await callApi('adminAiDraftChangeNotice', { eventId: ev.eventId, changes, hint, docRevised: anyRevised });
     aiBtn.disabled = false; aiBtn.textContent = t;
     if (!res.ok) { msg.innerHTML = `<p class="warn" style="white-space:pre-wrap;">${escapeHtml(aiErrorText(res))}</p>`; return; }
     toCompose(res.notice, res.cautions || []);
+  };
+}
+
+// ===== 資料を直す：文字の版の直し（AIが箇所を探す）＋ PDFの1ページ目に変更の印 =====
+// 印は端末の中で付ける（日本語の文字は端末のフォントで絵にしてから、PDFの上に足した余白へ貼る。元の中身は隠さない）
+function bannerDefaultLines(changes) {
+  const lines = (changes || []).filter(c => c.key !== 'note').map(c => `${c.label}：${c.before || '（なし）'} → ${c.after || '（なし）'}`);
+  return lines.slice(0, 3);
+}
+function makeBannerCanvas(lines) {
+  const W = 1600, pad = 48, titleSize = 60, lineSize = 50, gap = 18;
+  const c = document.createElement('canvas');
+  const ctx = c.getContext('2d');
+  const font = (sz, bold) => `${bold ? 'bold ' : ''}${sz}px "Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP","Yu Gothic","Meiryo",sans-serif`;
+  // 1行が長いときは、文字ごとに折り返す
+  ctx.font = font(lineSize, true);
+  const wrapped = [];
+  (lines || []).forEach(l => {
+    let cur = '';
+    for (const ch of String(l)) {
+      if (ctx.measureText(cur + ch).width > W - pad * 2 && cur) { wrapped.push(cur); cur = ch; } else cur += ch;
+    }
+    if (cur) wrapped.push(cur);
+  });
+  const today = new Date();
+  const foot = `（${today.getMonth() + 1}月${today.getDate()}日 変更。この下の案内は、変更前の記載のままです）`;
+  const H = pad + titleSize + gap + wrapped.length * (lineSize + gap) + 38 + pad;
+  c.width = W; c.height = H;
+  ctx.fillStyle = '#fff1f1'; ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = '#c62828'; ctx.lineWidth = 10; ctx.strokeRect(5, 5, W - 10, H - 10);
+  ctx.fillStyle = '#b71c1c'; ctx.textBaseline = 'top';
+  let y = pad;
+  ctx.font = font(titleSize, true); ctx.fillText('【変更のお知らせ】', pad, y); y += titleSize + gap;
+  ctx.font = font(lineSize, true);
+  wrapped.forEach(l => { ctx.fillText(l, pad, y); y += lineSize + gap; });
+  ctx.font = font(34, false); ctx.fillStyle = '#7f1d1d';
+  ctx.fillText(foot, pad, y + 4, W - pad * 2);
+  return c;
+}
+function canvasToBytes(canvas, type, quality) {
+  return new Promise((resolve, reject) => canvas.toBlob(b => b ? b.arrayBuffer().then(a => resolve(new Uint8Array(a)), reject) : reject(new Error('絵を作れませんでした')), type, quality));
+}
+function materialKind(filename, contentType) {
+  const n = String(filename || '').toLowerCase(), t = String(contentType || '').toLowerCase();
+  if (t.includes('pdf') || n.endsWith('.pdf')) return 'pdf';
+  if (t.includes('jpeg') || /\.jpe?g$/.test(n)) return 'jpg';
+  if (t.includes('png') || n.endsWith('.png')) return 'png';
+  return '';
+}
+// bytes の資料に印を付けて、{ bytes, type } を返す
+async function stampMaterialBytes(bytes, kind, lines) {
+  const banner = makeBannerCanvas(lines);
+  if (kind === 'pdf') {
+    const { PDFDocument } = await loadPdfLib();
+    let doc;
+    try { doc = await PDFDocument.load(bytes); }
+    catch (e) { throw new Error('このPDFは開けないため、印を付けられません（鍵のかかったPDFなど）'); }
+    const png = await doc.embedPng(await canvasToBytes(banner, 'image/png'));
+    const page = doc.getPage(0);
+    const rot = ((page.getRotation().angle % 360) + 360) % 360;
+    if (rot === 0) {
+      // 1ページ目の上に余白を足し、そこへ印を貼る（元の中身は1ミリも隠さない）
+      const cb = page.getCropBox();
+      const mb = page.getMediaBox();
+      const bh = cb.width * banner.height / banner.width;
+      const top = cb.y + cb.height;
+      page.setMediaBox(mb.x, mb.y, mb.width, Math.max(mb.y + mb.height, top + bh) - mb.y);
+      page.setCropBox(cb.x, cb.y, cb.width, cb.height + bh);
+      page.drawImage(png, { x: cb.x, y: top, width: cb.width, height: bh });
+    } else {
+      // 回転したページは、印だけの紙を先頭に1枚足す
+      const { width, height } = page.getSize();
+      const w = (rot === 90 || rot === 270) ? height : width;
+      const h = (rot === 90 || rot === 270) ? width : height;
+      const cover = doc.insertPage(0, [w, h]);
+      const bh = w * banner.height / banner.width;
+      cover.drawImage(png, { x: 0, y: h - bh, width: w, height: bh });
+    }
+    return { bytes: await doc.save(), type: 'application/pdf' };
+  }
+  if (kind === 'jpg' || kind === 'png') {
+    const type = kind === 'jpg' ? 'image/jpeg' : 'image/png';
+    const url = URL.createObjectURL(new Blob([bytes], { type }));
+    try {
+      const img = await new Promise((resolve, reject) => { const i = new Image(); i.onload = () => resolve(i); i.onerror = () => reject(new Error('画像を開けませんでした')); i.src = url; });
+      const bh = Math.round(img.naturalWidth * banner.height / banner.width);
+      const c = document.createElement('canvas');
+      c.width = img.naturalWidth; c.height = img.naturalHeight + bh;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+      ctx.drawImage(banner, 0, 0, c.width, bh);
+      ctx.drawImage(img, 0, bh);
+      return { bytes: await canvasToBytes(c, type, 0.92), type };
+    } finally { URL.revokeObjectURL(url); }
+  }
+  throw new Error('この形式の資料には印を付けられません（PDF・JPEG・PNGのみ）');
+}
+async function uploadMaterialRevision(id, bytes, type) {
+  try {
+    const res = await fetch(window.APP_CONFIG.GAS_URL.replace(/\/$/, '') + '/upload-revision?' + new URLSearchParams({ id }).toString(), {
+      method: 'POST', headers: { 'Content-Type': type, 'X-Id-Token': state.idToken }, body: bytes,
+    });
+    return await res.json();
+  } catch (e) { return { ok: false, error: 'network_error' }; }
+}
+
+// o = { mat:{id,title,isFile,note}, changes?:[{key,label,before,after}], back:fn, backLabel, onDone?:fn(result) }
+function renderMaterialRevise(o) {
+  const mat = o.mat;
+  const changes = (o.changes || []).filter(c => c.key !== 'note');
+  const fromEvent = changes.length > 0;
+  const kind0 = materialKind(mat.note || mat.title, '');
+  const canStamp = !!mat.isFile;
+  $app.innerHTML = `
+    <section class="screen">
+      ${topBar('資料を直す', o.backLabel || '戻る')}
+      <h1>資料を直す</h1>
+      <p><strong>「${escapeHtml(mat.title)}」</strong></p>
+      ${fromEvent ? `
+      <h2 class="sub">変わったところ</h2>
+      <ul>${changes.map(c => `<li><strong>${escapeHtml(c.label)}</strong>：${escapeHtml(c.before || '（なし）')} → <strong>${escapeHtml(c.after || '（なし）')}</strong></li>`).join('')}</ul>` : `
+      <label>何が変わりましたか</label>
+      <textarea id="rv-desc" rows="3" maxlength="1000" style="width:100%;box-sizing:border-box;padding:8px;" placeholder="例：申込締切が1月8日（金）から1月15日（金）に変わった"></textarea>`}
+      <div class="card" id="rv-text">
+        <p><strong>① 文字の版を直す</strong></p>
+        <p class="muted">AIで文字に起こした資料の中から、変更に合わせて直す箇所をAI（Claude）が探します（20〜40秒ほど）。直した文字の版は、会員の資料検索・Q&amp;Aボットで使われ、会員も「変更後の内容」として読めるようになります。</p>
+        <button class="btn" id="rv-find" type="button">✨ 直す箇所を探す（AI）</button>
+        <div id="rv-edits"></div>
+      </div>
+      <div class="card" id="rv-stamp">
+        <p><strong>② 資料に変更の印を付ける</strong></p>
+        ${canStamp ? `
+        <label class="check"><input type="checkbox" id="rv-do-stamp" checked> 資料の1ページ目の上に、変更の印を付ける</label>
+        <p class="muted">ページの上に余白を足して、そこに印を付けます。元の資料の文字や表は隠れません。元の資料は残しておくので、あとで「資料の管理」から印を外して元に戻せます。</p>
+        <label>印の文（1行に1つ・3行まで）</label>
+        <textarea id="rv-banner" rows="3" maxlength="200" style="width:100%;box-sizing:border-box;padding:8px;">${escapeHtml(bannerDefaultLines(changes).join('\n'))}</textarea>
+        <p class="hint">見本（実際の資料の上に、この幅で付きます）：</p>
+        <img id="rv-preview" alt="印の見本" style="width:100%;border:1px solid #ddd;border-radius:6px;">
+        ${kind0 === '' ? '<p class="muted">※ PDF・JPEG・PNG 以外の資料には、印を付けられません。</p>' : ''}` : '<p class="muted">リンクの資料には印を付けられません。</p>'}
+      </div>
+      <div id="rv-msg"></div>
+      <div class="actions">
+        <button class="btn back" id="rv-back">‹ ${escapeHtml(o.backLabel || '戻る')}</button>
+        <button class="btn primary" id="rv-save" type="button">この内容で資料を直す</button>
+      </div>
+    </section>`;
+  document.getElementById('topback').onclick = o.back;
+  document.getElementById('rv-back').onclick = o.back;
+  const msg = document.getElementById('rv-msg');
+  const editsBox = document.getElementById('rv-edits');
+  const findBtn = document.getElementById('rv-find');
+  const bannerTa = document.getElementById('rv-banner');
+  const preview = document.getElementById('rv-preview');
+  const bannerLines = () => (bannerTa ? bannerTa.value.split('\n').map(s => s.trim()).filter(Boolean).slice(0, 3) : []);
+  const drawPreview = () => { if (preview) preview.src = makeBannerCanvas(bannerLines().length ? bannerLines() : ['（ここに印の文が入ります）']).toDataURL('image/png'); };
+  if (bannerTa) { bannerTa.oninput = drawPreview; drawPreview(); }
+  let found = null; // { noText, edits, cautions }
+  const drawEdits = () => {
+    if (!found) { editsBox.innerHTML = ''; return; }
+    if (found.noText) { editsBox.innerHTML = '<p class="muted">この資料は、まだ文字に起こしていません（文字の版がありません）。②の印だけ付けます。文字の版も直したいときは、先に「資料の管理」でこの資料を開き、「✨ AIで文字に起こす」を押してください。</p>'; return; }
+    editsBox.innerHTML = `
+      ${found.edits.length ? `<p>次の箇所を直します。違うものはチェックを外してください。</p>
+      ${found.edits.map((e, i) => `
+        <label class="check" style="align-items:flex-start;"><input type="checkbox" class="rv-e" data-i="${i}" checked>
+          <span><span class="muted">…${escapeHtml(e.pre)}</span><s>${escapeHtml(e.find)}</s><span class="muted">${escapeHtml(e.post)}…</span><br>→ <strong>${escapeHtml(e.replace)}</strong>${e.count > 1 ? `（${e.count}か所）` : ''}</span></label>`).join('')}` : '<p>文字の版の中に、直す箇所は見つかりませんでした。</p>'}
+      ${found.cautions.length ? `<div class="card warn"><p>確かめてほしい点：</p><ul>${found.cautions.map(c => `<li>${escapeHtml(c)}</li>`).join('')}</ul></div>` : ''}`;
+  };
+  (async () => {
+    if (!state.aiStatus) { const st = await callApi('adminAiStatus', {}); if (st && st.ok) state.aiStatus = st; }
+    if (state.aiStatus && state.aiStatus.configured === false) { findBtn.disabled = true; editsBox.innerHTML = '<p class="muted">AIは未設定です。②の印だけ付けられます。</p>'; }
+  })();
+  const description = () => { const d = document.getElementById('rv-desc'); return d ? d.value.trim() : ''; };
+  findBtn.onclick = async () => {
+    if (!fromEvent && !description()) { alert('何が変わったかを書いてください。'); return; }
+    findBtn.disabled = true; const t = findBtn.textContent; findBtn.textContent = '✨ 探しています…（20〜40秒）';
+    const res = await callApi('adminAiReviseMaterial', { id: mat.id, changes, description: description() });
+    findBtn.disabled = false; findBtn.textContent = t;
+    if (!document.body.contains(findBtn)) return;
+    if (!res.ok) { editsBox.innerHTML = `<p class="warn" style="white-space:pre-wrap;">${escapeHtml(aiErrorText(res))}</p>`; return; }
+    found = { noText: !!res.noText, edits: res.edits || [], cautions: res.cautions || [] };
+    if (bannerTa && !bannerTa.value.trim() && (res.banner || []).length) { bannerTa.value = res.banner.join('\n'); drawPreview(); }
+    drawEdits();
+  };
+  if (fromEvent && !state.isGuest) setTimeout(() => { if (!findBtn.disabled) findBtn.onclick(); }, 0);
+
+  document.getElementById('rv-save').onclick = async () => {
+    const stampCb = document.getElementById('rv-do-stamp');
+    const doStamp = !!(stampCb && stampCb.checked);
+    const picked = found && !found.noText ? Array.from(document.querySelectorAll('.rv-e')).filter(cb => cb.checked).map(cb => found.edits[Number(cb.dataset.i)]) : [];
+    const lines = bannerLines();
+    if (doStamp && !lines.length) { alert('印の文を入れてください。'); return; }
+    if (!doStamp && !picked.length) { alert(found ? '直すものがありません（文字の版の直しを選ぶか、印を付けるにチェックを入れてください）。' : '先に「✨ 直す箇所を探す（AI）」を押すか、印を付けるにチェックを入れてください。'); return; }
+    if (!confirm(`次のとおり資料を直します。よろしいですか？\n${doStamp ? '・資料の1ページ目に変更の印を付ける\n' : ''}${picked.length ? `・文字の版を${picked.length}つ直す\n` : ''}（会員には、直したあとの資料が見えます）`)) return;
+    const btn = document.getElementById('rv-save');
+    btn.disabled = true;
+    const step = (s) => { msg.innerHTML = `<p class="muted">${escapeHtml(s)}</p>`; };
+    try {
+      if (doStamp) {
+        step('資料を読み込んでいます…');
+        const u = await callApi('materialUrl', { id: mat.id });
+        if (!u.ok || !u.url) throw new Error('資料を開けませんでした（' + (u.error || 'unknown') + '）');
+        const resp = await fetch(u.url);
+        if (!resp.ok) throw new Error('資料を読み込めませんでした（' + resp.status + '）');
+        const kind = materialKind(u.filename || mat.note || '', resp.headers.get('Content-Type'));
+        const bytes = new Uint8Array(await resp.arrayBuffer());
+        step('変更の印を付けています…');
+        const out = await stampMaterialBytes(bytes, kind, lines);
+        step('直した資料を保存しています…');
+        const up = await uploadMaterialRevision(mat.id, out.bytes, out.type);
+        if (!up.ok) throw new Error('保存できませんでした（' + (AI_ERRORS[up.error] || up.error || 'unknown') + '）');
+      }
+      step('文字の版を直しています…');
+      const summary = (fromEvent ? changes.map(c => `${c.label} ${c.before || '（なし）'} → ${c.after || '（なし）'}`) : (lines.length ? lines : [description()])).join('／');
+      const sv = await callApi('adminSaveMaterialRevision', { id: mat.id, edits: picked.map(e => ({ find: e.find, replace: e.replace })), summary, stamped: doStamp });
+      if (!sv.ok) throw new Error('文字の版を保存できませんでした（' + (sv.error || 'unknown') + '）');
+      const result = { stamped: doStamp, applied: sv.applied || 0, title: sv.title };
+      if (o.onDone) { o.onDone(result); return; }
+      msg.innerHTML = `<div class="card"><p><strong>✅ 資料を直しました</strong></p><p>${doStamp ? '・1ページ目に変更の印を付けました<br>' : ''}${result.applied ? `・文字の版を${result.applied}つ直しました<br>` : ''}・題名に「※変更あり」を付けました</p></div>`;
+      btn.style.display = 'none';
+    } catch (e) {
+      msg.innerHTML = `<p class="warn" style="white-space:pre-wrap;">${escapeHtml(String(e && e.message || e))}</p>`;
+      btn.disabled = false;
+    }
+  };
+}
+
+// 会員：変更を反映した資料の文字の版を読む（その下に元の資料＝印つきPDF）
+async function renderDocText(m, back) {
+  $app.innerHTML = `<section class="screen"><h1>${escapeHtml(m.title)}</h1><p>読み込み中...</p></section>`;
+  const r = await callApi('materialText', { id: m.id });
+  if (!r.ok) { const u = await callApi('materialUrl', { id: m.id }); if (u.ok && u.url) openUrl(u.url, true); back(); return; }
+  $app.innerHTML = `
+    <section class="screen">
+      ${topBar(m.title, 'お役立ち資料')}
+      <h1>${escapeHtml(r.title || m.title)}</h1>
+      <div class="card warn"><p><strong>この資料は、あとから内容が変わりました。</strong></p>
+      <p>変更後の内容を、文字で読めるようにしています（資料をAIで文字にしたものです）。表・地図・申込書などは、下の「資料をひらく」でご覧ください。資料の1ページ目にも変更の印を付けています。</p></div>
+      <button class="btn primary" id="dt-open">📄 資料をひらく</button>
+      <div class="card" style="white-space:pre-wrap;line-height:1.7;margin-top:12px;" id="dt-text">${escapeHtml(r.text)}</div>
+      <button class="btn back" id="dt-back" style="margin-top:24px;">‹ お役立ち資料</button>
+    </section>`;
+  document.getElementById('topback').onclick = back;
+  document.getElementById('dt-back').onclick = back;
+  document.getElementById('dt-open').onclick = async () => {
+    const u = await callApi('materialUrl', { id: m.id });
+    if (u.ok && u.url) openUrl(u.url, true); else alert('資料を開けませんでした：' + (u.error || 'unknown'));
   };
 }
 
@@ -2604,6 +2863,7 @@ const AI_ERRORS = {
   material_not_found: '資料が見つかりません。',
   event_not_found: '行事が見つかりません。',
   no_changes: '変わったところがありません。',
+  not_stamped: 'この資料には、変更の印が付いていません。',
   network_error: '通信に失敗しました。時間をおいて、もう一度お試しください。',
 };
 function aiErrorText(res) {
@@ -2899,6 +3159,7 @@ function renderMaterialForm(m, opts) {
       ${isFileMat ? `
       <div class="card"><p>アップロード済みファイル：<strong>${escapeHtml(cur.note || cur.title)}</strong></p>
       <p class="muted">差し替えるときは、新しく「資料を追加」してください。</p></div>
+      ${state.isGuest ? '' : materialReviseCardHtml(cur)}
       ${state.isGuest ? '' : materialTextCardHtml(cur)}` : `
       ${m ? '' : `
       <label>① ファイルをアップロード（PDF等）</label>
@@ -2926,6 +3187,7 @@ function renderMaterialForm(m, opts) {
   document.getElementById('back-btn').onclick = renderAdminMaterials;
   if (m && !state.isGuest) wireAiDraft('m', () => ({ materialId: m.id, eventId: document.getElementById('m-event').value || '' }), 'm-notice', cur.noticeText || '');
   if (isFileMat && !state.isGuest) wireMaterialText(m, !!opts.autoTranscribe);
+  if (isFileMat && !state.isGuest) wireMaterialRevise(m);
   if (opts.justSaved) { const ai = document.getElementById('m-ai'); if (ai && ai.scrollIntoView) ai.scrollIntoView({ block: 'center' }); }
   // 選んだファイル（順番つき）。選び直すたびに後ろへ足す
   const picked = [];
@@ -3007,6 +3269,44 @@ function renderMaterialForm(m, opts) {
   };
 }
 
+// ===== 資料の管理：日付などが変わったときに資料を直す・印を外す =====
+function materialReviseCardHtml(m) {
+  return `
+      <div class="card" id="m-rev">
+        <p><strong>✏️ 日付・場所などが変わったとき</strong></p>
+        <p class="muted">資料の1ページ目に変更の印を付け、AIで文字にした資料（文字の版）の日付なども直します。行事の内容を変えたときは、「行事の管理」で行事を直して保存すると、続けてこの画面に進めます。</p>
+        ${m.stamped ? '<p>✅ いまは、変更の印を付けた資料を会員に見せています。</p>' : ''}
+        <div class="actions" style="flex-wrap:wrap;">
+          <button class="btn" id="m-rev-go" type="button">✏️ 資料を直す</button>
+          ${m.stamped ? '<button class="btn" id="m-rev-orig" type="button">元の資料（印なし）を見る</button><button class="btn" id="m-rev-undo" type="button">印を外して元に戻す</button>' : ''}
+        </div>
+        <div id="m-rev-msg"></div>
+      </div>`;
+}
+function wireMaterialRevise(m) {
+  const go = document.getElementById('m-rev-go');
+  if (!go) return;
+  const backHere = async () => {
+    const r = await callApi('adminListAllMaterials', {});
+    const fresh = r.ok ? (r.materials || []).find(x => x.id === m.id) : null;
+    if (r.ok) state.adminMaterials = r.materials;
+    renderMaterialForm(fresh || m);
+  };
+  go.onclick = () => renderMaterialRevise({ mat: { id: m.id, title: m.title, isFile: true, note: m.note || '' }, back: backHere, backLabel: '資料の編集' });
+  const orig = document.getElementById('m-rev-orig');
+  if (orig) orig.onclick = async () => {
+    const u = await callApi('materialUrl', { id: m.id, orig: true });
+    if (u.ok && u.url) openUrl(u.url, true); else alert('資料を開けませんでした：' + (u.error || 'unknown'));
+  };
+  const undo = document.getElementById('m-rev-undo');
+  if (undo) undo.onclick = async () => {
+    if (!confirm('変更の印を外して、元の資料に戻します（文字の版の直しと題名はそのままです）。よろしいですか？')) return;
+    const r = await callApi('adminRevertMaterialFile', { id: m.id });
+    if (!r.ok) { alert('元に戻せませんでした：' + (AI_ERRORS[r.error] || r.error || 'unknown')); return; }
+    backHere();
+  };
+}
+
 // ===== 資料の本文（AIの文字起こし）。会員が見るのはPDFのまま。検索とQ&Aボットの手がかりにだけ使う =====
 function materialTextCardHtml(m) {
   return `
@@ -3048,7 +3348,9 @@ function wireMaterialText(m, autoStart) {
     if (!res.ok) { aiBtn.textContent = label; msg.innerHTML = `<p class="warn" style="white-space:pre-wrap;">${escapeHtml(aiErrorText(res))}</p>`; return; }
     m.hasBodyText = true; m.bodyTextAt = res.at || '';
     st.textContent = `✅ 文字起こし済み（${res.at || ''}）・${(res.text || '').length.toLocaleString()}字`;
-    msg.innerHTML = '<p class="muted">保存しました。読み違いがないか、ざっと確かめてください（会員が見るのはPDFのままです）。</p>';
+    msg.innerHTML = '<p class="muted">保存しました。読み違いがないか、ざっと確かめてください（会員が見るのはPDFのままです）。</p>'
+      + (res.reapplied ? `<p class="muted">前に直した変更（${res.reapplied}つ）は、起こし直した文字にも反映しました。</p>` : '')
+      + (res.missed ? `<p class="warn">前に直した変更のうち${res.missed}つは、起こし直した文字の中に見つかりませんでした。「本文を見る・直す」で確かめるか、もう一度「✏️ 資料を直す」を使ってください。</p>` : '');
     showText(res.text);
   };
   aiBtn.onclick = async () => {
