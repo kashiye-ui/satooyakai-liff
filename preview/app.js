@@ -1490,8 +1490,88 @@ function renderEventForm(ev, opts) {
     const res = await callApi('adminUpsertEvent', payload);
     if (res.ok && saveDoc) { sbtn.textContent = '案内を資料として保存中...'; return saveExtractedAsMaterial(ex.file, payload.name, res.id || (ev && ev.eventId)); }
     sbtn.disabled = false;
-    if (res.ok) { renderAdminEvents(); }
+    if (res.ok && ev && res.changes && res.changes.length) { renderEventChanged(ev, res.changes, payload.name); }
+    else if (res.ok) { renderAdminEvents(); }
     else { alert('保存に失敗しました：' + (res.error || 'unknown')); }
+  };
+}
+
+// ===== 行事を直して保存したあと：変わったところを見せて、変更のお知らせ（AI）へ進む =====
+// ev＝保存前の行事（adminListEvents の形）、changes＝サーバーが比べた変更点 [{key,label,before,after}]
+function renderEventChanged(ev, changes, newName) {
+  rememberAdmin('events');
+  const name = newName || ev.name || '';
+  const files = (ev.materials || []).filter(m => m.isFile);
+  const noteable = changes.filter(c => c.key !== 'note');
+  const guest = !!state.isGuest;
+  $app.innerHTML = `
+    <section class="screen">
+      ${topBar('行事を保存しました', '行事の管理')}
+      <div class="card" id="ec-done"><p><strong>✅ 行事を保存しました</strong>（${escapeHtml(name)}）</p></div>
+      <h2 class="sub">変わったところ</h2>
+      <ul id="ec-list">${changes.map(c => `<li><strong>${escapeHtml(c.label)}</strong>：${escapeHtml(c.before || '（なし）')} → <strong>${escapeHtml(c.after || '（なし）')}</strong></li>`).join('')}</ul>
+      ${guest ? `<p class="muted">ゲストでは、変更のお知らせ（LINE配信）は作れません。必要なときは管理者にご連絡ください。</p>` : `
+      <div class="card" id="ec-card">
+        <p><strong>📣 会員さんに変更をお知らせしますか？</strong></p>
+        <p class="muted">「お知らせを作る」を押すと、変わったところをもとに、AI（Claude）が「変更のお知らせ」の文面を作ります（20〜40秒ほど）。文面は配信の画面で直してから送れます。まだ送りません。</p>
+        ${files.length && noteable.length ? `<label class="check"><input type="checkbox" id="ec-note" checked> 案内の資料（${files.map(m => '「' + escapeHtml(m.title) + '」').join('、')}）にも、変更があったことを書き添える（題名に「※変更あり」、検索用の文字に変わったところ。PDFの中身はそのまま）</label>` : ''}
+        <label>伝えたいこと（任意）</label>
+        <input id="ec-hint" maxlength="500" placeholder="例：申込書は前のものをそのまま使えます／中止の理由は台風のためです">
+        <div class="actions" style="flex-wrap:wrap;">
+          <button class="btn primary" id="ec-ai" type="button">📣 変更のお知らせを作る（AI）</button>
+          <button class="btn" id="ec-plain" type="button">AIを使わずに文面を作る</button>
+        </div>
+        <div id="ec-msg"></div>
+      </div>`}
+      <div class="actions">
+        <button class="btn back" id="ec-skip">${guest ? '‹ 行事の管理' : 'お知らせしないで、行事の管理へ'}</button>
+      </div>
+    </section>`;
+  const back = () => renderAdminEvents();
+  document.getElementById('topback').onclick = back;
+  const msg = document.getElementById('ec-msg');
+  const noteDone = { v: false };
+  // 案内の資料への書き添え（チェックがあるときだけ・一度だけ）
+  const applyNote = async () => {
+    const cb = document.getElementById('ec-note');
+    if (!cb || !cb.checked || noteDone.v) return true;
+    const r = await callApi('adminNoteEventChange', { eventId: ev.eventId, changes });
+    if (!r.ok) { alert('資料への書き添えに失敗しました：' + (r.error || 'unknown')); return false; }
+    noteDone.v = true;
+    return true;
+  };
+  document.getElementById('ec-skip').onclick = async () => { if (!guest && !(await applyNote())) return; back(); };
+  if (guest) return;
+  const label = '変更：' + name;
+  const toCompose = (text, cautions) => renderBroadcastCompose({
+    text, back, backLabel: '行事の管理', remember: 'events', label, cautions,
+    intro: noteDone.v ? '案内の資料にも、変更があったことを書き添えました。' : '',
+  });
+  document.getElementById('ec-plain').onclick = async () => {
+    if (!(await applyNote())) return;
+    const lines = [`【さいたま市里親会】変更のお知らせ`, '', `「${name}」の内容が、次のとおり変わりました。`, ''];
+    noteable.forEach(c => lines.push(`・${c.label}：${c.before || '（なし）'} → ${c.after || '（なし）'}`));
+    if (files.length) lines.push('', 'ご案内の資料は、変更前の記載のままです。');
+    lines.push('', 'よろしくお願いいたします。');
+    toCompose(lines.join('\n'), []);
+  };
+  const aiBtn = document.getElementById('ec-ai');
+  (async () => {
+    if (!state.aiStatus) { const st = await callApi('adminAiStatus', {}); if (st && st.ok) state.aiStatus = st; }
+    if (state.aiStatus && state.aiStatus.configured === false) {
+      aiBtn.disabled = true;
+      msg.innerHTML = '<p class="muted">AIは未設定です。「AIを使わずに文面を作る」をお使いください。</p>';
+    }
+  })();
+  aiBtn.onclick = async () => {
+    aiBtn.disabled = true; const t = aiBtn.textContent; aiBtn.textContent = '📣 作成中…（20〜40秒）';
+    msg.innerHTML = '';
+    if (!(await applyNote())) { aiBtn.disabled = false; aiBtn.textContent = t; return; }
+    const hint = document.getElementById('ec-hint').value.trim();
+    const res = await callApi('adminAiDraftChangeNotice', { eventId: ev.eventId, changes, hint });
+    aiBtn.disabled = false; aiBtn.textContent = t;
+    if (!res.ok) { msg.innerHTML = `<p class="warn" style="white-space:pre-wrap;">${escapeHtml(aiErrorText(res))}</p>`; return; }
+    toCompose(res.notice, res.cautions || []);
   };
 }
 
@@ -2522,6 +2602,8 @@ const AI_ERRORS = {
   forbidden: '管理者だけが使えます。',
   not_a_file: 'リンクの資料は文字起こしできません（アップロードしたファイルだけです）。',
   material_not_found: '資料が見つかりません。',
+  event_not_found: '行事が見つかりません。',
+  no_changes: '変わったところがありません。',
   network_error: '通信に失敗しました。時間をおいて、もう一度お試しください。',
 };
 function aiErrorText(res) {
@@ -2595,6 +2677,8 @@ async function renderBroadcastCompose(opts) {
         <p class="muted">送信は取り消せません。配信前に文面と残り通数をご確認ください。</p>
       </div>
       <p class="muted" id="quota-line">残り通数を確認中...</p>
+      ${o.intro ? `<p class="muted">✅ ${escapeHtml(o.intro)}</p>` : ''}
+      ${o.cautions ? `<div class="card warn" id="bc-cautions"><p><strong>AIが書いた下書きです。</strong>変わったところ（日付・金額など）が正しいか、読んでから送ってください。</p>${o.cautions.filter(Boolean).length ? `<p>確かめてほしい点：</p><ul>${o.cautions.filter(Boolean).map(c => `<li>${escapeHtml(c)}</li>`).join('')}</ul>` : ''}</div>` : ''}
       ${(o.materialId || o.eventId) && !state.isGuest ? aiDraftBlockHtml('bc') : ''}
       <label>配信する文面 <span class="req">*</span></label>
       <textarea id="bc-text" rows="12" style="width:100%;box-sizing:border-box;">${escapeHtml(initial)}</textarea>
