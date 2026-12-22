@@ -139,19 +139,16 @@ function routeByView(homeData) {
 }
 
 // view パラメータを取得する。LIFF は元のクエリを liff.state に退避することがあるため両方を見る。
-function getView() {
+function getView() { return getParam('view') || 'mypage'; }
+function getParam(name) {
   try {
     const qs = new URLSearchParams(location.search);
-    const direct = qs.get('view');
+    const direct = qs.get(name);
     if (direct) return direct;
     const liffState = qs.get('liff.state');
-    if (liffState) {
-      const inner = new URLSearchParams(liffState.replace(/^\?/, ''));
-      const v = inner.get('view');
-      if (v) return v;
-    }
+    if (liffState) return new URLSearchParams(liffState.replace(/^[^?]*\?/, '')).get(name) || '';
   } catch (e) { /* noop */ }
-  return 'mypage';
+  return '';
 }
 
 // ===== ゲスト（児相など・共有パスコード）ログイン =====
@@ -282,7 +279,7 @@ async function callApi(action, payload) {
     if (data && data.error === 'invalid_token') {
       if (window.GUEST_MODE) return data; // ゲストは合言葉違い→呼び出し側で処理（LINE再ログインしない）
       // トークンが弾かれた。未試行なら再ログインで取り直す（PC等の期限切れ対策）。
-      if (!reauthFlagGet()) { reauthRedirect(); return await new Promise(() => {}); }
+      if (!reauthFlagGet()) { draftFlush(); reauthRedirect(); return await new Promise(() => {}); }
       // 再ログイン後も弾かれる＝設定不一致等。ループせずそのまま返す。
       return data;
     }
@@ -293,6 +290,122 @@ async function callApi(action, payload) {
     return { ok: false, error: 'network_error' };
   }
 }
+
+// ===== 書きかけの自動保存 =====
+// スマホでは、別のアプリを見に行く・電波が切れる・ログインが切れるだけで画面が閉じて入力が消える。
+// 管理画面の長い入力（お知らせの文面・資料・行事）を端末の中に1日だけ残し、開き直したときに戻せるようにする。
+const DRAFT_PREFIX = 'kl_draft:';
+const DRAFT_TTL = 24 * 3600 * 1000;
+let draftWatch = null; // { key, el, read }
+let draftTimer = null;
+function draftSave(key, value) { try { localStorage.setItem(DRAFT_PREFIX + key, JSON.stringify({ at: Date.now(), value })); } catch (e) { /* 保存できない端末では何もしない */ } }
+function draftLoad(key) {
+  try {
+    const d = JSON.parse(localStorage.getItem(DRAFT_PREFIX + key) || 'null');
+    if (!d) return null;
+    if (Date.now() - d.at > DRAFT_TTL) { draftClear(key); return null; }
+    return d;
+  } catch (e) { return null; }
+}
+function draftClear(key) {
+  if (draftWatch && draftWatch.key === key) { draftWatch = null; clearTimeout(draftTimer); }
+  try { localStorage.removeItem(DRAFT_PREFIX + key); } catch (e) { /* noop */ }
+}
+function draftFlush() {
+  clearTimeout(draftTimer);
+  const w = draftWatch;
+  if (w && document.body.contains(w.el)) draftSave(w.key, w.read());
+}
+// いま表示している画面の入力を見張る。書きかけが残っていれば、上に「続きから書く」を出す。
+function watchDraft(key, read, restore) {
+  const el = $app.querySelector('.screen');
+  if (!el) return;
+  const d = draftLoad(key);
+  if (d && JSON.stringify(d.value) !== JSON.stringify(read())) {
+    const box = document.createElement('div');
+    box.className = 'card draft-card';
+    const t = new Date(d.at);
+    box.innerHTML = `<p><strong>✍️ 書きかけが残っています</strong>（${t.getMonth() + 1}月${t.getDate()}日 ${t.getHours()}:${String(t.getMinutes()).padStart(2, '0')}）</p>
+      <div class="actions"><button class="btn" type="button" id="draft-drop">消す</button><button class="btn primary" type="button" id="draft-use">続きから書く</button></div>`;
+    const h1 = el.querySelector('h1');
+    if (h1) h1.after(box); else el.prepend(box);
+    document.getElementById('draft-use').onclick = () => { box.remove(); restore(d.value); };
+    document.getElementById('draft-drop').onclick = () => { draftClear(key); box.remove(); draftWatch = { key, el, read }; };
+  }
+  draftWatch = { key, el, read };
+}
+if ($app && $app.addEventListener) {
+  const onEdit = () => { clearTimeout(draftTimer); draftTimer = setTimeout(draftFlush, 400); };
+  $app.addEventListener('input', onEdit, true);
+  $app.addEventListener('change', onEdit, true);
+}
+function setFieldValues(vals) {
+  Object.keys(vals || {}).forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (el.type === 'checkbox') el.checked = !!vals[id]; else el.value = vals[id];
+    el.dispatchEvent(new Event('input'));
+  });
+}
+function readFieldValues(ids) {
+  const o = {};
+  ids.forEach(id => { const el = document.getElementById(id); if (el) o[id] = el.type === 'checkbox' ? el.checked : el.value; });
+  return o;
+}
+
+// ===== スマホの写真を、資料に使える形に整える =====
+// 縦横の向き（写真に付いた向きの情報）をそろえ、大きすぎる写真は小さくし、iPhone の HEIC も JPEG にする。PDFはそのまま。
+const PHOTO_MAX_PX = 2400;
+function isImageFile(f) { return /^image\//.test(f.type || '') || /\.(jpe?g|png|heic|heif|webp|gif)$/i.test(f.name || ''); }
+async function normalizePhoto(f) {
+  const isPdf = f.type === 'application/pdf' || /\.pdf$/i.test(f.name || '');
+  if (isPdf) return f;
+  if (!isImageFile(f)) throw new Error(`「${f.name}」は使えない形式です。PDFか写真を選んでください（WordやExcelは、元のアプリで「PDFとして保存」してから選びます）`);
+  const url = URL.createObjectURL(f);
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const i = new Image();
+      i.onload = () => resolve(i);
+      i.onerror = () => reject(new Error(`写真「${f.name}」を開けませんでした。写真をスクリーンショットで撮り直して、そちらを選んでください`));
+      i.src = url;
+    });
+    const w0 = img.naturalWidth, h0 = img.naturalHeight;
+    const k = Math.min(1, PHOTO_MAX_PX / Math.max(w0, h0));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(w0 * k)); c.height = Math.max(1, Math.round(h0 * k));
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(img, 0, 0, c.width, c.height);
+    const bytes = await canvasToBytes(c, 'image/jpeg', 0.88);
+    return new File([bytes], String(f.name || 'photo').replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' });
+  } finally { URL.revokeObjectURL(url); }
+}
+// 選んだファイルを1つにする（写真は整え、2つ以上ならPDFにまとめる）
+async function prepareFile(files) {
+  const list = [];
+  for (const f of files) list.push(await normalizePhoto(f));
+  return list.length > 1 ? mergeFilesToPdf(list) : list[0];
+}
+
+// ファイルを送る（資料の追加・差し替え・読み取りで共用）。ログイン切れなら、書きかけを残してログインし直す。
+async function postFile(path, params, body, type) {
+  try {
+    const res = await fetch(window.APP_CONFIG.GAS_URL.replace(/\/$/, '') + path + '?' + new URLSearchParams(params).toString(), {
+      method: 'POST', headers: { 'Content-Type': type || 'application/octet-stream', 'X-Id-Token': state.idToken }, body,
+    });
+    const data = await res.json();
+    if (data && data.error === 'invalid_token' && !window.GUEST_MODE && !reauthFlagGet()) {
+      draftFlush();
+      alert('ログインの期限が切れました。OKを押すと、ログインし直します。\n入れた文字は残してあります。ファイルだけ、もう一度選んでください。');
+      reauthRedirect();
+      return await new Promise(() => {});
+    }
+    return data;
+  } catch (e) {
+    return { ok: false, error: 'network_error' };
+  }
+}
+function errText(code) { return AI_ERRORS[code] || code || 'unknown'; }
 
 // ===== 画面: ホーム =====
 function renderHome(data) {
@@ -706,8 +819,9 @@ function renderAdminManual() {
     <section class="screen">
       ${topBar('管理者の使い方', '管理メニュー')}
       <h1>管理者の使い方</h1>
-      <p>行事の案内が届いてから、行事・資料の登録、LINEのお知らせまでの手順をまとめた手引きです。</p>
-      <button class="btn primary" id="man-open">📘 使い方をひらく</button>
+      <p>スマホだけで使う方は、絵つきの「スマホ版」から読んでください。くわしい手順は「全部入り」にあります。</p>
+      <button class="btn primary" id="man-sumaho">📱 スマホ版（絵つき・短い）をひらく</button>
+      <button class="btn" id="man-open" style="margin-top:8px;">📘 全部入りをひらく</button>
       ${state.isGuest ? '' : `
       <div class="card" style="margin-top:16px;">
         <p><strong>自分のLINEに送る</strong></p>
@@ -720,6 +834,7 @@ function renderAdminManual() {
   document.getElementById('topback').onclick = renderAdminHome;
   document.getElementById('back-btn').onclick = renderAdminHome;
   document.getElementById('man-open').onclick = () => openUrl(new URL(window.GUEST_MODE ? '../manual.html' : 'manual.html', location.href).href, false);
+  document.getElementById('man-sumaho').onclick = () => openUrl(new URL(window.GUEST_MODE ? '../sumaho.html' : 'sumaho.html', location.href).href, false);
   const sb = document.getElementById('man-send');
   if (sb) sb.onclick = async () => {
     sb.disabled = true;
@@ -1178,7 +1293,9 @@ function wireTableControls(view, draw) {
   });
   const s = document.getElementById('tbl-search');
   if (s) {
-    s.oninput = () => { view.q = s.value; draw(); };
+    // 日本語の変換中に描き直すと、入力が途切れたり文字が重なったりするので、確定するまで待つ
+    s.oninput = (e) => { view.q = s.value; if (!(e && e.isComposing)) draw(); };
+    if (s.addEventListener) s.addEventListener('compositionend', () => { view.q = s.value; draw(); });
     if (view.q) { s.focus(); const v = s.value; s.value = ''; s.value = v; } // 再描画後もフォーカス維持＋末尾
   }
 }
@@ -1215,6 +1332,13 @@ async function renderAdmin() {
     document.getElementById('home-btn').onclick = goHome;
     return;
   }
+  // LINEのトークから送った資料のリンク（?view=admin&mat=M012）・資料の追加（&go=newmat）は、最初の1回だけその画面を開く
+  const matId = getParam('mat'), go = getParam('go');
+  if ((matId || go) && !state.deepLinkDone) {
+    state.deepLinkDone = true;
+    if (matId) return openMaterialById(matId);
+    if (go === 'newmat') return openNewMaterial();
+  }
   // リロード時：直近に見ていた管理ページを復元
   const sec = lastAdmin();
   if (sec) {
@@ -1228,6 +1352,24 @@ async function renderAdmin() {
   return renderAdminHome();
 }
 
+// 資料の追加・編集の画面を直接開く（「関連する行事」の選択肢も読んでおく）
+async function loadMaterialsAndEvents() {
+  $app.innerHTML = '<section class="screen"><h1>資料</h1><p>読み込み中...</p></section>';
+  const [r, ev] = await Promise.all([callApi('adminListAllMaterials', {}), callApi('adminListEvents', {})]);
+  if (r.ok) state.adminMaterials = r.materials || [];
+  if (ev.ok) state.adminEvents = ev.events || [];
+  return r;
+}
+async function openMaterialById(id) {
+  const r = await loadMaterialsAndEvents();
+  if (!r.ok) return renderActionError('資料の管理', errText(r.error));
+  const m = (state.adminMaterials || []).find(x => x.id === id);
+  rememberAdmin('materials');
+  if (!m) { alert('この資料は見つかりませんでした（消されたのかもしれません）。'); return renderAdminMaterials(); }
+  renderMaterialForm(m);
+}
+async function openNewMaterial() { await loadMaterialsAndEvents(); rememberAdmin('materials'); renderMaterialForm(null); }
+
 async function renderAdminHome() {
   document.body.classList.add('lean'); // 管理画面はすっきり（背景を淡く）
   rememberAdmin(null); // 管理トップ：記憶クリア
@@ -1240,6 +1382,15 @@ async function renderAdminHome() {
       <h1>さいたま市里親会 管理メニュー</h1>
       ${state.isGuest ? `<div class="card"><p>${icon('lock')} <strong>ゲスト（共有）で閲覧中</strong></p><p class="muted">さいたま市児童相談所との共同利用の範囲でご利用いただけます。会費・承認・配信は当会が行います。</p></div>` : ''}
       ${(pending && !state.isGuest) ? `<button class="card-btn alert-btn" id="a-pending"><strong>${icon('alert')} 承認待ちが ${pending}件あります</strong><span>タップして会員名簿で承認/却下</span></button>` : ''}
+      ${state.isGuest ? '' : `
+      <h2 class="sub">よく使うこと</h2>
+      <div class="quick">
+        <button class="quick-btn" id="q-event"><span class="qi">📄</span><strong>案内が届いた</strong><span>行事をつくる</span></button>
+        <button class="quick-btn" id="q-doc"><span class="qi">📎</span><strong>資料を載せる</strong><span>会報・お知らせなど</span></button>
+        <button class="quick-btn" id="q-send"><span class="qi">📢</span><strong>みんなに知らせる</strong><span>LINEで一斉に送る</span></button>
+        <button class="quick-btn" id="q-change"><span class="qi">✏️</span><strong>変更があった</strong><span>日にち・締切など</span></button>
+      </div>
+      <h2 class="sub">すべてのメニュー</h2>`}
       <button class="card-btn" id="a-events"><strong>${icon('calendar')} 行事の参加者管理</strong><span>${state.isGuest ? '行事の作成・編集・参加者名簿の閲覧' : '申込状況・参加費の回収・代理入力・CSV出力'}</span></button>
       <button class="card-btn" id="a-members"><strong>${icon('user')} 会員名簿${state.isGuest ? '' : badge}</strong><span>${state.isGuest ? '世帯・個人の一覧（閲覧）' : '世帯・個人の一覧・承認・LINEなし世帯の代理登録・CSV'}</span></button>
       ${state.isGuest ? '' : `<button class="card-btn muted-btn" id="a-fees"><strong>${icon('money')} 会費の管理（準備中）</strong><span>年会費の納付状況・未納一覧</span></button>`}
@@ -1255,6 +1406,12 @@ async function renderAdminHome() {
   const pb = document.getElementById('a-pending');
   if (pb) pb.onclick = renderAdminHouseholds;
   document.getElementById('a-events').onclick = renderAdminEvents;
+  if (!state.isGuest) {
+    document.getElementById('q-event').onclick = () => { rememberAdmin('events'); renderEventForm(null); };
+    document.getElementById('q-doc').onclick = openNewMaterial;
+    document.getElementById('q-send').onclick = () => renderBroadcastCompose({ text: '', back: renderAdminHome, backLabel: '管理メニュー', remember: null });
+    document.getElementById('q-change').onclick = () => renderAdminEvents({ tip: '変わった行事の「編集」を押して、変わったところを直して保存してください。続けて、資料の直しとお知らせに進めます。' });
+  }
   document.getElementById('a-members').onclick = renderAdminHouseholds;
   const fb = document.getElementById('a-fees');
   if (fb) fb.onclick = renderAdminFees;
@@ -1273,7 +1430,7 @@ async function renderAdminHome() {
   };
 }
 
-async function renderAdminEvents() {
+async function renderAdminEvents(opts) {
   document.body.classList.add('lean');
   rememberAdmin('events');
   $app.innerHTML = `<section class="screen"><h1>行事の参加者管理</h1><p>読み込み中...</p></section>`;
@@ -1301,6 +1458,7 @@ async function renderAdminEvents() {
     <section class="screen">
       ${topBar('行事の参加者管理', '管理メニュー')}
       <h1>${icon('calendar')} 行事の参加者管理</h1>
+      ${opts && opts.tip ? `<div class="card draft-card"><p>${escapeHtml(opts.tip)}</p></div>` : ''}
       <button class="btn" id="new-ev-btn">${icon('plus')} 行事を新規作成</button>
       ${controls}
       <div id="evt-list"></div>
@@ -1457,6 +1615,13 @@ function renderEventForm(ev, opts) {
     document.getElementById('fee-simple').style.display = tiers ? 'none' : '';
     document.getElementById('fee-tiers').style.display = tiers ? '' : 'none';
   };
+  const draftKey = 'event:' + (ev ? ev.eventId : 'new');
+  const readDraft = () => {
+    const v = readEventFormValues();
+    if (document.getElementById('ev-feemode').value === 'tiers') { readFeeScheduleEditor(fsState); v.feeSchedule = JSON.parse(JSON.stringify(fsState)); } else v.feeSchedule = null;
+    return v;
+  };
+  watchDraft(draftKey, readDraft, (v) => renderEventForm(ev, Object.assign({}, opts, { prefill: v })));
   document.getElementById('submit-btn').onclick = async () => {
     const name = document.getElementById('ev-name').value.trim();
     const date = document.getElementById('ev-date').value;
@@ -1491,6 +1656,7 @@ function renderEventForm(ev, opts) {
     const saveDoc = !!(ex && ex.file && document.getElementById('ev-ex-save') && document.getElementById('ev-ex-save').checked);
     const sbtn = document.getElementById('submit-btn'); sbtn.disabled = true;
     const res = await callApi('adminUpsertEvent', payload);
+    if (res.ok) draftClear(draftKey);
     if (res.ok && saveDoc) { sbtn.textContent = '案内を資料として保存中...'; return saveExtractedAsMaterial(ex.file, payload.name, res.id || (ev && ev.eventId)); }
     sbtn.disabled = false;
     if (res.ok && ev && res.changes && res.changes.length) { renderEventChanged(ev, res.changes, payload.name); }
@@ -1683,12 +1849,7 @@ async function stampMaterialBytes(bytes, kind, lines) {
   throw new Error('この形式の資料には印を付けられません（PDF・JPEG・PNGのみ）');
 }
 async function uploadMaterialRevision(id, bytes, type) {
-  try {
-    const res = await fetch(window.APP_CONFIG.GAS_URL.replace(/\/$/, '') + '/upload-revision?' + new URLSearchParams({ id }).toString(), {
-      method: 'POST', headers: { 'Content-Type': type, 'X-Id-Token': state.idToken }, body: bytes,
-    });
-    return await res.json();
-  } catch (e) { return { ok: false, error: 'network_error' }; }
+  return postFile('/upload-revision', { id }, bytes, type);
 }
 
 // o = { mat:{id,title,isFile,note}, changes?:[{key,label,before,after}], back:fn, backLabel, onDone?:fn(result) }
@@ -1841,7 +2002,7 @@ function eventExtractCardHtml(ev, ex) {
       <div class="card" id="ev-ex">
         <p><strong>📄 案内のPDFから読み取る（AI）</strong></p>
         <p class="muted">届いた案内（PDF・写真）を選んで「読み取る」を押すと、行事名・日時・場所・参加費・締切などをAI（Claude）が読み取って、下の欄に入れます。30秒〜1分ほどかかります。</p>
-        <input id="ev-ex-file" type="file" accept="application/pdf,image/jpeg,image/png" multiple>
+        <input id="ev-ex-file" type="file" accept="application/pdf,image/*" multiple>
         <p class="hint">2つ以上選ぶと、上から順に1つのPDFにまとめて読ませます（例：通知と日程表）。</p>
         <button class="btn" id="ev-ex-btn" type="button">📄 読み取る</button>
         <div id="ev-ex-msg"></div>
@@ -1868,17 +2029,7 @@ function readEventFormValues() {
 }
 
 async function extractEventFromFile(file) {
-  try {
-    const qs = new URLSearchParams({ filename: file.name }).toString();
-    const res = await fetch(window.APP_CONFIG.GAS_URL.replace(/\/$/, '') + '/ai/extract-event?' + qs, {
-      method: 'POST',
-      headers: { 'Content-Type': file.type || 'application/octet-stream', 'X-Id-Token': state.idToken },
-      body: file,
-    });
-    return await res.json();
-  } catch (e) {
-    return { ok: false, error: 'network_error' };
-  }
+  return postFile('/ai/extract-event', { filename: file.name }, file, file.type);
 }
 
 function wireEventExtract(ev) {
@@ -1901,7 +2052,7 @@ function wireEventExtract(ev) {
     msg.innerHTML = '';
     let file = files[0];
     try {
-      if (files.length > 1 || !/pdf|jpe?g|png/i.test(file.type || file.name)) { btn.textContent = 'PDFをまとめています...'; file = await mergeFilesToPdf(files); }
+      btn.textContent = 'ファイルを整えています...'; file = await prepareFile(files);
     } catch (e) {
       btn.disabled = false; btn.textContent = label;
       msg.innerHTML = `<p class="warn">${escapeHtml('ファイルを開けませんでした：' + (e && e.message ? e.message : e))}</p>`; return;
@@ -2453,6 +2604,13 @@ function drawAdminMembers() {
     }
     return r.status !== '有効' ? '<span class="muted">' + escapeHtml(r.status) + '</span>' : '有効';
   };
+  // スマホでは表の右端の承認ボタンに気づきにくいので、承認待ちだけ上にカードで出す
+  const pendingCards = state.isGuest ? '' : rows.filter(r => r.m && r.status === '承認待ち').map(r => `
+      <div class="card alert-card">
+        <p><strong>${escapeHtml(r.name)}</strong> さん（${escapeHtml(r.role)}）</p>
+        <p class="muted">${escapeHtml(r.ku)}・${escapeHtml(r.rep)} さんの世帯${r.foster ? '・' + escapeHtml(r.foster) : ''}</p>
+        <div class="actions"><button class="btn reject-btn" data-uid="${escapeAttr(r.m.lineUserId)}" data-name="${escapeAttr(r.name)}">却下</button><button class="btn primary approve-btn" data-uid="${escapeAttr(r.m.lineUserId)}" data-name="${escapeAttr(r.name)}">承認する</button></div>
+      </div>`).join('');
   const trOf = (r) => `<tr>
       <td>${escapeHtml(r.ku)}</td>
       <td>${escapeHtml(r.rep)}</td>
@@ -2470,6 +2628,7 @@ function drawAdminMembers() {
       ${topBar('会員名簿', '管理メニュー')}
       <h1>会員名簿</h1>
       <p class="muted">${hs.length}世帯・${memberCount}名${pendingCount ? ` ／ <strong style="color:var(--hold-ink);">承認待ち ${pendingCount}件</strong>` : ''}${view.q ? `（表示 ${shown.length}行）` : ''}</p>
+      ${pendingCards ? `<h2 class="sub">承認待ち</h2>${pendingCards}<h2 class="sub">名簿</h2>` : ''}
       <div class="toolbar">
         <input class="search-input" id="tbl-search" type="search" placeholder="区・氏名・里親種別などで検索…" value="${escapeAttr(view.q)}">
         ${state.isGuest ? '' : '<button class="btn" id="new-h-btn" style="flex:0 0 auto;">＋ LINEなし世帯を登録</button>'}
@@ -2865,6 +3024,11 @@ const AI_ERRORS = {
   no_changes: '変わったところがありません。',
   not_stamped: 'この資料には、変更の印が付いていません。',
   network_error: '通信に失敗しました。時間をおいて、もう一度お試しください。',
+  invalid_token: 'ログインの期限が切れています。LINEからこの画面を開き直してください。',
+  still_public: '公開中の資料は消せません。先に「公開する」のチェックを外して保存してください。',
+  send_failed: 'LINEで送れませんでした。',
+  no_token: '配信用トークンが未設定です。',
+  not_approved: '承認された会員だけが対象です。',
 };
 function aiErrorText(res) {
   const base = AI_ERRORS[res && res.error] || ('AIの下書きに失敗しました（' + ((res && res.error) || 'unknown') + '）。');
@@ -2950,6 +3114,12 @@ async function renderBroadcastCompose(opts) {
         <input id="bc-at" type="datetime-local" step="60" style="width:100%;box-sizing:border-box;padding:10px 12px;font-size:16px;border:1px solid var(--border);border-radius:6px;margin-top:4px;">
         <p class="hint">日本時間です。指定した時刻から1〜2分のうちに配信されます。送る前なら、下の「予約中の配信」から取り消せます。</p>
       </div>
+      <div class="card" id="bc-test">
+        <p><strong>👀 送る前に、自分のLINEで確かめる</strong></p>
+        <p class="muted">あなたにだけ届きます（1通分を使います）。リンクが開くか、読みやすいかを見てください。</p>
+        <button class="btn" id="bc-test-btn" type="button">自分にだけ試しに送る</button>
+        <div id="bc-test-msg"></div>
+      </div>
       <div class="actions">
         <button class="btn back" id="back-btn">‹ ${escapeHtml(backLabel)}</button>
         <button class="btn primary" id="send-btn">この内容で配信する</button>
@@ -2986,6 +3156,19 @@ async function renderBroadcastCompose(opts) {
   // 配信のタイミング（今すぐ／予約）の切り替え
   const atEl = document.getElementById('bc-at');
   const sendBtn = document.getElementById('send-btn');
+  const draftKey = 'bc:' + (o.materialId || o.eventId || o.label || 'general');
+  watchDraft(draftKey, () => readFieldValues(['bc-text']), setFieldValues);
+  const testBtn = document.getElementById('bc-test-btn');
+  testBtn.onclick = async () => {
+    const text = ta.value.trim();
+    const tm = document.getElementById('bc-test-msg');
+    if (!text) { alert('文面を入力してください。'); return; }
+    testBtn.disabled = true;
+    const r = await callApi('adminSendTestToMe', { text });
+    testBtn.disabled = false;
+    tm.innerHTML = r.ok ? '<p>✅ 送りました。公式LINEのトークを見てください。この画面の文面は残っています。</p>'
+      : `<p class="warn">送れませんでした（${escapeHtml(errText(r.error))}）。公式LINEを友だちに追加しているか、残り通数があるかを確かめてください。</p>`;
+  };
   const isLater = () => (document.querySelector('input[name="bc-when"]:checked') || {}).value === 'later';
   document.querySelectorAll('input[name="bc-when"]').forEach(r => {
     r.onchange = () => {
@@ -3008,6 +3191,7 @@ async function renderBroadcastCompose(opts) {
       sendBtn.disabled = true; sendBtn.textContent = '予約中...';
       const r = await callApi('adminScheduleBroadcast', { text, sendAt: v, label: o.label || '' });
       if (r.ok) {
+        draftClear(draftKey);
         $app.innerHTML = `
           <section class="screen">
             <h1>配信を予約しました</h1>
@@ -3029,24 +3213,42 @@ async function renderBroadcastCompose(opts) {
     if (!confirm('公式LINEの友だち全員に配信します。送信後は取り消せません。よろしいですか？')) return;
     const btn = document.getElementById('send-btn');
     btn.disabled = true; btn.textContent = '配信中...';
-    const res = await callApi('broadcast', { text });
+    // 同じ文面のあいだは同じ番号で送る。電波が切れて押し直しても、LINE側が二重に配信しない
+    const retryKey = broadcastRetryKey(text);
+    const res = await callApi('broadcast', { text, label: o.label || '', retryKey });
     if (res.ok && res.sent) {
+      draftClear(draftKey); clearBroadcastRetryKey();
       $app.innerHTML = `
         <section class="screen">
           <h1>配信しました</h1>
-          <div class="card"><p>✅ 公式LINEの友だち全員に配信しました。</p></div>
+          <div class="card"><p>✅ 公式LINEの友だち全員に配信しました。</p>${res.duplicate ? '<p class="muted">さきほどの配信は、もう届いていました。二重には送っていません。</p>' : ''}</div>
           <button class="btn back" id="done-btn">‹ ${escapeHtml(backLabel)}</button>
         </section>`;
       document.getElementById('done-btn').onclick = backFn;
     } else {
       const msg = res.error === 'no_token' ? '配信用トークンが未設定です。'
         : res.error === 'line_api_error' ? `LINE側でエラー（${res.status}）：${res.detail || ''}`
-        : (res.error || 'unknown');
-      alert('配信に失敗しました：' + msg);
+        : errText(res.error);
+      if (res.error === 'network_error') alert('電波が途切れて、配信できたかどうかを確かめられませんでした。\n\n電波のよい所で、文面を変えずに、もう一度「この内容で配信する」を押してください。すでに届いていても、二重に届くことはありません。');
+      else alert('配信に失敗しました：' + msg);
       btn.disabled = false; btn.textContent = 'この内容で配信する';
     }
   };
 }
+
+// 二重配信よけの番号。画面を開き直しても、同じ文面なら12時間は同じ番号を使う
+function broadcastRetryKey(text) {
+  try {
+    const k = JSON.parse(localStorage.getItem('kl_bc_retry') || 'null');
+    if (k && k.text === text && Date.now() - k.at < 12 * 3600 * 1000) return k.key;
+  } catch (e) { /* noop */ }
+  let key;
+  if (window.crypto && crypto.randomUUID) key = crypto.randomUUID();
+  else { const b = Array.from(crypto.getRandomValues(new Uint8Array(16))); b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128; const h = b.map(x => x.toString(16).padStart(2, '0')).join(''); key = `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`; }
+  try { localStorage.setItem('kl_bc_retry', JSON.stringify({ key, text, at: Date.now() })); } catch (e) { /* noop */ }
+  return key;
+}
+function clearBroadcastRetryKey() { try { localStorage.removeItem('kl_bc_retry'); } catch (e) { /* noop */ } }
 
 // 予約中の配信（と最近の結果）を通知画面の下に描く。予約中は取り消せる。
 async function drawScheduledBroadcasts() {
@@ -3064,9 +3266,9 @@ async function drawScheduledBroadcasts() {
     </div>`).join('');
   const kind = (s) => s === '送信済' ? 'ok' : s === '失敗' ? 'todo' : 'off';
   const rec = (r.recent || []).map(b => `
-    <p class="muted">${statusBadge(kind(b.status), b.status)} ${escapeHtml(formatSendAt(b.sendAt))} ${head(b)}${b.error ? `<br>⚠️ ${escapeHtml(b.error)}` : ''}</p>`).join('');
+    <p class="muted">${statusBadge(kind(b.status), b.status)} ${escapeHtml(formatSendAt(b.sendAt))} ${head(b)}${b.by ? `（${escapeHtml(b.by)}さん）` : ''}${b.error ? `<br>⚠️ ${escapeHtml(b.error)}` : ''}</p>`).join('');
   el.innerHTML = (pend || '<p class="muted">予約中の配信はありません。</p>')
-    + (rec ? `<details style="margin-top:8px;"><summary class="muted">これまでの予約配信（最近10件）</summary>${rec}</details>` : '');
+    + (rec ? `<details style="margin-top:8px;"><summary class="muted">これまでの配信（最近10件）</summary>${rec}</details>` : '');
   el.querySelectorAll('button.bc-cancel').forEach(btn => {
     btn.onclick = async () => {
       if (!confirm('この予約を取り消します。よろしいですか？')) return;
@@ -3143,6 +3345,7 @@ function renderMaterialForm(m, opts) {
   $app.innerHTML = `
     <section class="screen">
       <h1>${m ? '資料の編集' : '資料の追加'}</h1>
+      ${opts.replaced ? '<div class="card" id="m-replaced"><p><strong>✅ ファイルを差し替えました</strong></p><p class="muted">続けて、AIが新しいファイルを文字に起こしています（検索用）。題名に古い日付などが残っていたら、直して「保存」を押してください。</p></div>' : ''}
       ${opts.justSaved ? `<div class="card" id="m-saved"><p><strong>✅ ${escapeHtml(opts.savedText || '資料を保存しました')}</strong></p><p class="muted">続けて、下の「✨ AIで下書きを作る」でLINE通知の文面を作れます。文面がいらなければ「‹ 戻る」で一覧に戻ってください。</p></div>` : ''}
       <label>タイトル <span class="req">*</span></label>
       <input id="m-title" value="${escapeAttr(cur.title)}">
@@ -3158,13 +3361,20 @@ function renderMaterialForm(m, opts) {
       <p class="hint">行事にひもづけると、その行事一覧にも資料が表示され、行事が終わるまでは「NEW」が付きます。行事側は「行事の管理」で作成できます。</p>
       ${isFileMat ? `
       <div class="card"><p>アップロード済みファイル：<strong>${escapeHtml(cur.note || cur.title)}</strong></p>
-      <p class="muted">差し替えるときは、新しく「資料を追加」してください。</p></div>
+      ${state.isGuest ? '<p class="muted">差し替えるときは、新しく「資料を追加」してください。</p>' : `
+      <details id="m-rep"><summary>🔄 別のファイルに差し替える</summary>
+        <p class="muted">新しい版が届いたときや、間違えて載せたときに使います。題名・LINEの文面はそのままで、中のファイルだけ入れ替わります。会員には新しいファイルが見えます。</p>
+        <input id="m-rep-file" type="file" accept="application/pdf,image/*" multiple>
+        <button class="btn" id="m-rep-btn" type="button" style="margin-top:6px;">このファイルに差し替える</button>
+        <div id="m-rep-msg"></div>
+      </details>`}</div>
       ${state.isGuest ? '' : materialReviseCardHtml(cur)}
       ${state.isGuest ? '' : materialTextCardHtml(cur)}` : `
       ${m ? '' : `
       <label>① ファイルをアップロード（PDF等）</label>
-      <input id="m-file" type="file" accept="application/pdf,image/jpeg,image/png,image/*" multiple>
+      <input id="m-file" type="file" accept="application/pdf,image/*" multiple>
       <div id="m-files"></div>
+      <p class="hint">スマホでは、LINEで届いたPDFは先に「ファイル」（iPhone）や「ダウンロード」（Android）に保存してから選びます。<strong>公式LINEのトークにPDFを送る</strong>だけでも登録できます。</p>
       <p class="hint">ファイルを<strong>2つ以上</strong>選ぶと、上から順に<strong>1つのPDFにまとめて</strong>保存します（例：通知と日程表）。写真（JPEG・PNG）は1枚を1ページにします。続けて選ぶと後ろに足せます。</p>
       <p class="hint">アップロードしたファイルは Cloudflare に安全に保管し、<strong>承認会員だけ</strong>が閲覧できます（リンクが漏れても期限切れ＆認証で保護）。</p>
       ${state.isGuest ? '' : '<label class="check"><input type="checkbox" id="m-autotext" checked> 保存したら、AIで文字に起こす（会員の資料検索とQ&amp;Aボットで、中身からも探せるようにします）</label>'}
@@ -3182,8 +3392,42 @@ function renderMaterialForm(m, opts) {
         <button class="btn back" id="back-btn">‹ 戻る</button>
         <button class="btn primary" id="submit-btn">保存</button>
       </div>
+      ${m && !state.isGuest && cur.status === '非公開' ? '<div class="card" style="margin-top:24px;"><p class="muted">間違えて載せた資料は、消すことができます（消すと元に戻せません）。</p><button class="btn danger" id="m-delete" type="button">🗑 この資料を消す</button></div>' : ''}
     </section>
   `;
+  const draftKey = 'mat:' + (m ? m.id : 'new');
+  if (!opts.justSaved) watchDraft(draftKey, () => readFieldValues(['m-title', 'm-cat', 'm-event', 'm-url', 'm-notice', 'm-pub']), setFieldValues);
+  const delBtn = document.getElementById('m-delete');
+  if (delBtn) delBtn.onclick = async () => {
+    if (!confirm(`「${m.title}」を消します。\nファイルも消え、元に戻せません。よろしいですか？`)) return;
+    delBtn.disabled = true;
+    const r = await callApi('adminDeleteMaterial', { id: m.id });
+    if (r.ok) { draftClear(draftKey); renderAdminMaterials(); }
+    else { alert('消せませんでした：' + errText(r.error)); delBtn.disabled = false; }
+  };
+  const repBtn = document.getElementById('m-rep-btn');
+  if (repBtn) repBtn.onclick = async () => {
+    const files = Array.from(document.getElementById('m-rep-file').files || []);
+    const rm = document.getElementById('m-rep-msg');
+    if (!files.length) { alert('新しいファイルを選んでください。'); return; }
+    if (!confirm(`「${m.title}」の中身を、選んだファイルに差し替えます。\n会員には新しいファイルが見えるようになります。よろしいですか？`)) return;
+    repBtn.disabled = true;
+    try {
+      rm.innerHTML = '<p class="muted">ファイルを整えています…</p>';
+      const file = await prepareFile(files);
+      if (file.size > 25 * 1024 * 1024) throw new Error('ファイルが大きすぎます（25MBまで）。');
+      rm.innerHTML = '<p class="muted">差し替えています…</p>';
+      const r = await postFile('/replace-file', { id: m.id, filename: file.name }, file, file.type || 'application/pdf');
+      if (!r.ok) throw new Error(errText(r.error));
+      draftFlush();
+      await loadMaterialsAndEvents();
+      const fresh = (state.adminMaterials || []).find(x => x.id === m.id);
+      renderMaterialForm(fresh || m, { autoTranscribe: true, replaced: true });
+    } catch (e) {
+      rm.innerHTML = `<p class="warn">差し替えられませんでした：${escapeHtml(String(e && e.message || e))}</p>`;
+      repBtn.disabled = false;
+    }
+  };
   document.getElementById('back-btn').onclick = renderAdminMaterials;
   if (m && !state.isGuest) wireAiDraft('m', () => ({ materialId: m.id, eventId: document.getElementById('m-event').value || '' }), 'm-notice', cur.noticeText || '');
   if (isFileMat && !state.isGuest) wireMaterialText(m, !!opts.autoTranscribe);
@@ -3224,14 +3468,12 @@ function renderMaterialForm(m, opts) {
     if (picked.length) {
       const btn = document.getElementById('submit-btn');
       btn.disabled = true;
-      let file = picked[0];
-      if (picked.length > 1) {
-        btn.textContent = 'PDFをまとめています...';
-        try { file = await mergeFilesToPdf(picked); }
-        catch (e) {
-          alert('PDFにまとめられませんでした：' + (e && e.message ? e.message : e) + '\n（パスワード付きのPDFや、JPEG・PNG以外の画像はまとめられません）');
-          btn.disabled = false; btn.textContent = '保存'; return;
-        }
+      let file;
+      btn.textContent = picked.length > 1 ? 'PDFをまとめています...' : 'ファイルを整えています...';
+      try { file = await prepareFile(picked); }
+      catch (e) {
+        alert('ファイルを使えませんでした：' + (e && e.message ? e.message : e) + (picked.length > 1 ? '\n（パスワード付きのPDFはまとめられません）' : ''));
+        btn.disabled = false; btn.textContent = '保存'; return;
       }
       if (file.size > 25 * 1024 * 1024) {
         alert(`ファイルが大きすぎます（${(file.size / 1048576).toFixed(1)}MB）。25MBまでです。`);
@@ -3241,6 +3483,7 @@ function renderMaterialForm(m, opts) {
       const autoEl = document.getElementById('m-autotext');
       const autoText = !!(autoEl && autoEl.checked);
       const res = await uploadMaterialFile(file, { title, category, status, eventId });
+      if (res.ok) draftClear(draftKey);
       if (res.ok && noticeText) {
         // 文面は長くなるのでURLに載せず、アップロード後に別の呼び出しで保存する
         const r2 = await callApi('adminUpsertMaterial', { id: res.id, title, url: '', category, status, eventId, noticeText });
@@ -3254,7 +3497,7 @@ function renderMaterialForm(m, opts) {
         if (saved) { state.adminMaterials = r3.materials; renderMaterialForm(saved, { justSaved: true, autoTranscribe: autoText }); return; }
       }
       if (res.ok) { renderAdminMaterials(); }
-      else { alert('アップロードに失敗しました：' + (res.error || 'unknown')); btn.disabled = false; btn.textContent = '保存'; }
+      else { alert('アップロードに失敗しました：' + errText(res.error)); btn.disabled = false; btn.textContent = '保存'; }
       return;
     }
 
@@ -3264,7 +3507,7 @@ function renderMaterialForm(m, opts) {
     const payload = { title, url, category, status, eventId, noticeText };
     if (m) payload.id = m.id;
     const res = await callApi('adminUpsertMaterial', payload);
-    if (res.ok) { renderAdminMaterials(); }
+    if (res.ok) { draftClear(draftKey); renderAdminMaterials(); }
     else { alert('保存に失敗しました：' + (res.error || 'unknown')); }
   };
 }
@@ -3379,7 +3622,7 @@ function loadPdfLib() {
   if (!pdfLibLoading) {
     pdfLibLoading = new Promise((resolve, reject) => {
       const s = document.createElement('script');
-      s.src = 'vendor/pdf-lib.min.js?v=1.17.1';
+      s.src = (window.GUEST_MODE ? '../' : '') + 'vendor/pdf-lib.min.js?v=1.17.1';
       s.onload = () => (window.PDFLib ? resolve(window.PDFLib) : reject(new Error('部品を読み込めませんでした')));
       s.onerror = () => { pdfLibLoading = null; reject(new Error('部品を読み込めませんでした（通信を確認してください）')); };
       document.head.appendChild(s);
@@ -3420,17 +3663,7 @@ async function mergeFilesToPdf(files) {
 
 // 管理者によるファイルアップロード（R2へ。認証はX-Id-Tokenヘッダ）
 async function uploadMaterialFile(file, meta) {
-  try {
-    const qs = new URLSearchParams({ title: meta.title, category: meta.category, status: meta.status, filename: file.name, eventId: meta.eventId || '' }).toString();
-    const res = await fetch(window.APP_CONFIG.GAS_URL.replace(/\/$/, '') + '/upload?' + qs, {
-      method: 'POST',
-      headers: { 'Content-Type': file.type || 'application/octet-stream', 'X-Id-Token': state.idToken },
-      body: file,
-    });
-    return await res.json();
-  } catch (e) {
-    return { ok: false, error: 'network_error' };
-  }
+  return postFile('/upload', { title: meta.title, category: meta.category, status: meta.status, filename: file.name, eventId: meta.eventId || '' }, file, file.type);
 }
 
 // CSV生成＆ダウンロード（Excelの文字化け回避にUTF-8 BOMを付与）

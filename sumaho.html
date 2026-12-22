@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>スマホだけでできる 管理者の手引き｜さいたま市里親会 公式LINE</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f7f8fb; color: #222; font-family: "Hiragino Sans", "Noto Sans JP", "Yu Gothic", Meiryo, sans-serif; font-size: 17px; line-height: 1.8; }
+    main { max-width: 620px; margin: 0 auto; padding: 18px 16px 60px; }
+    h1 { font-size: 1.4rem; line-height: 1.5; margin: 6px 0; color: #2c3e63; }
+    h2 { font-size: 1.25rem; margin: 48px 0 8px; padding: 10px 14px; background: #2c3e63; color: #fff; border-radius: 10px; line-height: 1.5; }
+    h3 { font-size: 1.05rem; margin: 28px 0 6px; padding-left: 10px; border-left: 5px solid #2c3e63; }
+    a { color: #1a56b0; }
+    .menu { display: grid; gap: 10px; margin: 16px 0; }
+    .menu a { display: block; padding: 14px 16px; background: #fff; border: 1px solid #d5dbe8; border-radius: 12px; text-decoration: none; color: #222; }
+    .menu strong { display: block; font-size: 1.1rem; color: #2c3e63; }
+    .menu span { font-size: .9rem; color: #666; }
+    .step { background: #fff; border: 1px solid #dfe4ee; border-radius: 14px; padding: 14px 16px; margin: 14px 0; }
+    .step > p { margin: 0 0 8px; }
+    .n { display: inline-block; width: 1.9em; height: 1.9em; line-height: 1.9em; text-align: center; border-radius: 50%; background: #e53935; color: #fff; font-weight: 700; margin-right: 8px; font-size: .95rem; }
+    img { display: block; width: 100%; max-width: 340px; height: auto; margin: 10px auto 2px; border: 1px solid #ccd3e0; border-radius: 12px; }
+    .b { display: inline-block; padding: 0 8px; border: 1px solid #b8c2d6; border-radius: 6px; background: #f0f3f9; font-weight: 700; line-height: 1.6; }
+    .warn { background: #fff4e0; border: 1px solid #f0d09a; border-radius: 12px; padding: 12px 16px; margin: 14px 0; }
+    .tip { background: #eaf3ff; border: 1px solid #c2d9f5; border-radius: 12px; padding: 12px 16px; margin: 14px 0; }
+    .warn p, .tip p { margin: 0; }
+    .cap { text-align: center; font-size: .82rem; color: #777; margin: 2px 0 0 !important; }
+    dt { font-weight: 700; margin-top: 16px; } dd { margin: 2px 0 0; }
+    .print { padding: 10px 16px; border-radius: 8px; border: 1px solid #b8c2d6; background: #fff; font: inherit; font-size: .95rem; }
+    .meta { color: #777; font-size: .85rem; margin-top: 36px; }
+    @media print {
+      body { background: #fff; font-size: 11pt; line-height: 1.6; } main { max-width: none; padding: 0; } .print, .menu { display: none; }
+      h2 { break-before: page; color: #000; background: none; border-bottom: 2px solid #000; border-radius: 0; padding: 2px 0; margin-top: 0; }
+      .step, .tip, .warn { break-inside: avoid; } img { max-width: 62mm; max-height: 125mm; width: auto; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <h1>📱 スマホだけでできる<br>管理者の手引き</h1>
+  <p>パソコンがなくても、LINEの入ったスマホ1台で、資料を載せる・みんなに知らせる・直す、ができます。絵の<strong style="color:#e53935">赤いわく</strong>が、さわる所です。</p>
+  <button class="print" type="button" onclick="window.print()">🖨 印刷する／PDFで保存する</button>
+
+  <div class="menu">
+    <a href="#s0"><strong>はじめに</strong><span>管理メニューの開き方</span></a>
+    <a href="#s1"><strong>📎 1. 資料を載せる</strong><span>LINEのトークに送るだけ。会報・お知らせなど</span></a>
+    <a href="#s2"><strong>📢 2. みんなに知らせる</strong><span>LINEで全員に送る</span></a>
+    <a href="#s3"><strong>✏️ 3. 直す・変更を知らせる</strong><span>締切・日にちが変わった／間違えた</span></a>
+    <a href="#s4"><strong>📄 4. 行事の案内が届いた</strong><span>行事をつくって、申込を受け付ける</span></a>
+    <a href="#s5"><strong>👤 5. 新しい会員を承認する</strong><span>承認待ちが出たとき</span></a>
+    <a href="#s6"><strong>🆘 困ったとき</strong><span>うまくいかないときの答え</span></a>
+  </div>
+
+  <div class="tip"><p><strong>安心してさわってください。</strong>会員に見えるのは「公開する」にしたとき、会員に届くのは「この内容で配信する」を押したときだけです（行事は、保存すると会員の「行事・申込」に出ます）。どれも、あとから直せます。取り消せないのは<strong>配信だけ</strong>です。</p></div>
+
+  <h2 id="s0">はじめに：管理メニューの開き方</h2>
+  <div class="step"><p><span class="n">1</span>公式LINEのトークを開き、下のメニューから<strong>マイページ</strong>を開きます。</p></div>
+  <div class="step"><p><span class="n">2</span><span class="b">管理メニュー</span> を押します。</p><img src="img-sumaho/home.png" alt="マイページ。管理メニューのボタンに赤いわく" loading="lazy"><p class="cap">このボタンは、管理者の人にだけ出ます</p></div>
+  <div class="step"><p><span class="n">3</span>上の4つの大きなボタンが、<strong>よく使うこと</strong>です。</p><img src="img-sumaho/menu.png" alt="管理メニュー。よく使うことの4つのボタン" loading="lazy"></div>
+
+  <h2 id="s1">📎 1. 資料を載せる</h2>
+  <h3>いちばん簡単：公式LINEのトークに送る</h3>
+  <div class="step"><p><span class="n">1</span><strong>PDFか写真を、公式LINEのトークに送ります。</strong></p>
+    <p>ほかの人からLINEで届いたPDFなら、そのファイルを<strong>長押し</strong> →「転送」→ 公式LINE（さいたま市里親会）を選びます。</p></div>
+  <div class="step"><p><span class="n">2</span>「資料として保存しますか？」と返ってくるので、<span class="b">保存する</span> を押します。</p><img src="img-sumaho/talk.png" alt="公式LINEのトーク。保存する、のボタンと、届いたリンクに赤いわく" loading="lazy"><p class="cap">この時点では、まだ会員には見えません</p></div>
+  <div class="step"><p><span class="n">3</span>届いた<strong>リンク</strong>を開き、<strong>タイトル</strong>と<strong>カテゴリ</strong>を直します。<span class="b">公開する</span> にチェックを入れて、<span class="b">保存</span> を押すと、会員が見られるようになります。</p><img src="img-sumaho/mat.png" alt="資料の編集画面。タイトル、カテゴリ、公開する、保存に赤いわく" loading="lazy"></div>
+  <div class="warn"><p>公式LINEが転送先に出てこないときや、写真を<strong>何枚かまとめて1つの資料</strong>にしたいときは、次の方法を使ってください。</p></div>
+
+  <h3>もう1つの方法：管理メニューから載せる</h3>
+  <div class="step"><p><span class="n">1</span>LINEで届いたPDFは、先にスマホに保存します。</p>
+    <p>・<strong>iPhone</strong>：PDFを開く → 右下（または上）の共有マーク →「“ファイル”に保存」<br>・<strong>Android</strong>：PDFを開く → 保存（ダウンロード）のマーク</p>
+    <p>紙の資料は、カメラで真上から撮るだけで大丈夫です。向きや大きさは自動で整います。</p></div>
+  <div class="step"><p><span class="n">2</span>管理メニューの <span class="b">📎 資料を載せる</span> を押し、タイトルを入れて、<span class="b">ファイルを選択</span> から選びます。</p><img src="img-sumaho/newmat.png" alt="資料の追加画面。タイトルとファイル選択に赤いわく" loading="lazy"><p class="cap">2つ以上選ぶと、1つのPDFにまとまります</p></div>
+  <div class="step"><p><span class="n">3</span>いちばん下の <span class="b">保存</span> を押します。「公開する」に最初からチェックが入っているので、<strong>すぐ会員に見えます</strong>。まだ見せたくないときは、チェックを外してから保存します。</p></div>
+
+  <h2 id="s2">📢 2. みんなに知らせる</h2>
+  <div class="step"><p><span class="n">1</span>管理メニューの <span class="b">📢 みんなに知らせる</span> を押します。</p><p>載せた資料や行事を知らせるときは、資料・行事の一覧の <span class="b">LINEにて通知</span> から入ると、文面が最初から入っています。</p></div>
+  <div class="step"><p><span class="n">2</span>文面を書いて、まず <span class="b">自分にだけ試しに送る</span> を押します。自分のLINEに届くので、読みやすいか、リンクが開くかを見ます。</p><p><span class="n">3</span>よければ <span class="b">この内容で配信する</span> を押します。</p><img src="img-sumaho/bc.png" alt="配信の画面。試し送りと、配信のボタンに赤いわく" loading="lazy"></div>
+  <div class="warn"><p><strong>配信すると、公式LINEの友だち全員に届き、取り消せません。</strong>個人の携帯番号や、Zoomの参加リンクは書かないでください。</p></div>
+  <div class="tip"><p>「日時を指定して予約する」を選ぶと、朝9時など、決めた時刻に送れます。送られる前なら、同じ画面の下から取り消せます。</p></div>
+
+  <h2 id="s3">✏️ 3. 直す・変更を知らせる</h2>
+  <h3>行事の締切・日にち・場所が変わった</h3>
+  <div class="step"><p><span class="n">1</span>管理メニューの <span class="b">✏️ 変更があった</span> を押し、その行事の <span class="b">編集</span> を押します。</p><img src="img-sumaho/evs.png" alt="行事の一覧。編集に赤いわく" loading="lazy"></div>
+  <div class="step"><p><span class="n">2</span>変わったところを直して、いちばん下の <span class="b">保存</span> を押します。</p></div>
+  <div class="step"><p><span class="n">3</span>「変わったところ」が合っているか見ます。資料の <span class="b">直す</span> を押すと、資料に変更の印が付きます。</p><p><span class="n">4</span><span class="b">📣 変更のお知らせを作る</span> を押すと、AIが文面を書いてくれます。読んで確かめてから配信します。</p><img src="img-sumaho/changed.png" alt="行事を保存した後の画面。直すと、変更のお知らせを作るに赤いわく" loading="lazy"></div>
+
+  <h3>資料の新しい版が届いた・違うファイルを載せてしまった</h3>
+  <div class="step"><p>管理メニュー → <span class="b">資料の管理</span> → その資料の <span class="b">編集</span> → <span class="b">🔄 別のファイルに差し替える</span> を開き、新しいファイルを選びます。</p></div>
+  <h3>載せた資料を引っこめたい</h3>
+  <div class="step"><p><span class="b">資料の管理</span> で、その資料の <span class="b">公開中</span> を押すと「非公開」に変わり、すぐ会員から見えなくなります。もう一度押せば戻ります。</p></div>
+  <h3>お知らせを間違えて送ってしまった</h3>
+  <div class="step"><p>送ったものは消せません。「先ほどのお知らせの訂正です」と書いて、もう一度配信します。</p></div>
+
+  <h2 id="s4">📄 4. 行事の案内が届いた</h2>
+  <div class="step"><p><span class="n">1</span>管理メニューの <span class="b">📄 案内が届いた</span> を押します。</p><p><span class="n">2</span>案内のPDFか写真を選び、<span class="b">📄 読み取る</span> を押します。1分ほどで、行事名・日にち・締切などが自動で入ります。</p><img src="img-sumaho/event.png" alt="行事の新規作成。ファイル選択と読み取るに赤いわく" loading="lazy"></div>
+  <div class="step"><p><span class="n">3</span><strong>案内と見くらべて</strong>、違うところを直し、いちばん下の <span class="b">保存</span> を押します。</p></div>
+  <div class="step"><p><span class="n">4</span>資料の画面に移ります。<span class="b">✨ AIで下書きを作る</span> でお知らせ文を作り、確かめて <span class="b">保存</span>。資料の一覧の <span class="b">LINEにて通知</span> から配信します（<a href="#s2">2. みんなに知らせる</a>）。</p></div>
+
+  <h2 id="s5">👤 5. 新しい会員を承認する</h2>
+  <div class="step"><p>管理メニューの上に「承認待ちが○件あります」と出たら押します。知っている方か確かめて、<span class="b">承認する</span> を押します。本人のLINEに、承認のお知らせが届きます。</p><img src="img-sumaho/pend.png" alt="会員名簿。承認するに赤いわく" loading="lazy"></div>
+
+  <h2 id="s6">🆘 困ったとき</h2>
+  <dl>
+    <dt>書いている途中で画面が閉じてしまった</dt><dd>同じ画面をもう一度開くと「書きかけが残っています」と出ます。<span class="b">続きから書く</span> を押してください（1日のあいだ残ります。ファイルは選び直します）。</dd>
+    <dt>配信を押したあと、電波が切れた</dt><dd>文面を変えずに、もう一度押してください。すでに届いていても、二重には届きません。</dd>
+    <dt>WordやExcelの資料が載せられない</dt><dd>送ってくれた人に「PDFでください」とお願いするのが早いです。</dd>
+    <dt>トークにPDFを送っても返事がない</dt><dd>管理者に登録されていないかもしれません。ほかの管理者に、会員名簿で <span class="b">管理者にする</span> を押してもらってください。</dd>
+    <dt>名簿の表が右に切れている</dt><dd>表を指で左にすべらせると、続きが見えます。</dd>
+    <dt>AIのボタンがエラーになる</dt><dd>少し待って、もう一度押してください。急ぐときは、手で書いても大丈夫です。</dd>
+  </dl>
+  <p>もっとくわしい説明は「<a href="manual.html">管理者の使い方（全部入り）</a>」にあります。分からないことは、事務局（<a href="tel:0487112489">048-711-2489</a>）へ。</p>
+  <p class="meta">2026年12月23日 作成。絵の中の名前や行事は見本です。</p>
+</main>
+</body>
+</html>
